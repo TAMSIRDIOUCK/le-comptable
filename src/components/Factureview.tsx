@@ -144,10 +144,14 @@ const PRINT_CSS = `
     color: #059669;
   }
   .facture-date {
-    font-size: 13px;
+    font-size: 12px;
     color: #1a1a1a;
-    margin-top: 4px;
+    margin-top: 2px;
     font-weight: 400;
+  }
+  .facture-date .label {
+    color: #888888;
+    font-size: 10px;
   }
   .facture-status {
     display: inline-block;
@@ -385,27 +389,18 @@ export default function FactureView({ factureId, profile, onBack, onEdit }: Fact
   const [error, setError] = useState<string | null>(null);
   const printRef = useRef<HTMLDivElement>(null);
 
-  const loadFacture = async () => {
-    setLoading(true);
-    try {
+  useEffect(() => {
+    const load = async () => {
       const { data: f } = await supabase
         .from('factures_comptable').select('*').eq('id', factureId).single();
-      
       const { data: l } = await supabase
         .from('facture_lignes_comptable').select('*')
         .eq('facture_id', factureId).order('ordre');
-      
       setFacture(f);
       setLignes(l || []);
-    } catch (err) {
-      console.error('Erreur chargement:', err);
-    } finally {
       setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    loadFacture();
+    };
+    load();
   }, [factureId]);
 
   const updateStatut = async (newStatut: Facture['statut']) => {
@@ -431,7 +426,6 @@ export default function FactureView({ factureId, profile, onBack, onEdit }: Fact
 
       const updateData: any = {
         statut: newStatut,
-        updated_at: new Date().toISOString()
       };
 
       if (newStatut === 'payee') {
@@ -445,7 +439,17 @@ export default function FactureView({ factureId, profile, onBack, onEdit }: Fact
 
       if (updateError) throw updateError;
 
-      setFacture(f => f ? { ...f, statut: newStatut } : f);
+      const { data: refreshedFacture } = await supabase
+        .from('factures_comptable')
+        .select('*')
+        .eq('id', factureId)
+        .single();
+      
+      if (refreshedFacture) {
+        setFacture(refreshedFacture);
+      } else {
+        setFacture(f => f ? { ...f, statut: newStatut } : f);
+      }
 
     } catch (err: any) {
       console.error('Erreur lors du changement de statut:', err);
@@ -494,10 +498,12 @@ export default function FactureView({ factureId, profile, onBack, onEdit }: Fact
 
   const statusClass = `status-${facture.statut}`;
 
-  // Récupérer le montant de l'avance (avec valeur par défaut 0)
   const montantAvance = (facture as any).montant_avance || 0;
   const reste = facture.total_ttc - montantAvance;
   const aReste = reste > 0 && facture.statut !== 'payee' && facture.statut !== 'annulee';
+
+  // Vérifier si la facture a été modifiée (updated_at différent de created_at)
+  const isModified = facture.updated_at && facture.updated_at !== facture.created_at;
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto">
@@ -508,7 +514,7 @@ export default function FactureView({ factureId, profile, onBack, onEdit }: Fact
         </button>
         <div className="flex items-center gap-3 flex-wrap">
           {onEdit && facture.statut !== 'payee' && facture.statut !== 'annulee' && (
-            <button onClick={() => onEdit()}
+            <button onClick={onEdit}
               className="flex items-center gap-1.5 bg-blue-500/10 border border-blue-500/20 text-blue-400 hover:bg-blue-500/20 text-xs font-bold px-3 py-2 rounded-lg transition">
               <Edit className="w-3.5 h-3.5" /> Modifier
             </button>
@@ -558,6 +564,11 @@ export default function FactureView({ factureId, profile, onBack, onEdit }: Fact
             Avance: {fmt(montantAvance)} F
           </span>
         )}
+        {isModified && (
+          <span className="ml-2 text-white/40 bg-white/5 px-2 py-0.5 rounded-full text-[10px]">
+            modifié
+          </span>
+        )}
       </div>
 
       <div className="bg-white rounded-2xl shadow-[0_20px_60px_rgba(0,0,0,0.4)] overflow-hidden">
@@ -566,12 +577,10 @@ export default function FactureView({ factureId, profile, onBack, onEdit }: Fact
           <div className="facture-wrapper">
             <div className="facture-content">
               
-              {/* Logo centré */}
               <div className="facture-logo">
                 {logoUrl && <img src={logoUrl} alt="Logo" />}
               </div>
 
-              {/* Informations société */}
               <div className="facture-company">
                 <div className="facture-company-name">{profile.company_name}</div>
                 {tagline && <div className="facture-company-tagline">{tagline}</div>}
@@ -594,7 +603,6 @@ export default function FactureView({ factureId, profile, onBack, onEdit }: Fact
                 )}
               </div>
 
-              {/* En-tête facture */}
               <div className="facture-header">
                 <div className="facture-header-left">
                   <div className="facture-client-label">Facturé à</div>
@@ -607,6 +615,11 @@ export default function FactureView({ factureId, profile, onBack, onEdit }: Fact
                   <div className="facture-number">{facture.numero}</div>
                   <div className="facture-date">Date : {fmtDate(facture.date_facture)}</div>
                   {facture.echeance && <div className="facture-date">Échéance : {fmtDate(facture.echeance)}</div>}
+                  {isModified && (
+                    <div className="facture-date text-white/40 text-[10px]">
+                      Modifiée : {fmtDate(facture.updated_at)}
+                    </div>
+                  )}
                   <div>
                     <span className={`facture-status ${statusClass}`}>
                       {STATUT_CONFIG[facture.statut].label}
@@ -615,7 +628,6 @@ export default function FactureView({ factureId, profile, onBack, onEdit }: Fact
                 </div>
               </div>
 
-              {/* Tableau */}
               <div className="facture-table-wrap">
                 <table className="facture-table">
                   <thead>
@@ -656,7 +668,6 @@ export default function FactureView({ factureId, profile, onBack, onEdit }: Fact
                 </table>
               </div>
 
-              {/* Totaux */}
               <div className="facture-totals">
                 <div className="facture-totals-box">
                   <div className="total-line">
@@ -676,7 +687,6 @@ export default function FactureView({ factureId, profile, onBack, onEdit }: Fact
                     </div>
                   )}
                   
-                  {/* Avance */}
                   {montantAvance > 0 && (
                     <div className="facture-avance">
                       <span>Avance versée</span>
@@ -689,7 +699,6 @@ export default function FactureView({ factureId, profile, onBack, onEdit }: Fact
                     <span className="amount">{fmt(facture.total_ttc)} F CFA</span>
                   </div>
                   
-                  {/* Reste à payer */}
                   {montantAvance > 0 && (
                     <div className={`facture-reste ${!aReste ? 'solde' : ''}`}>
                       <span>{aReste ? 'Reste à payer' : '✅ Soldé'}</span>
@@ -699,7 +708,6 @@ export default function FactureView({ factureId, profile, onBack, onEdit }: Fact
                 </div>
               </div>
 
-              {/* Notes */}
               {facture.notes && (
                 <div className="facture-notes">
                   <div className="label">Notes &amp; Conditions</div>
@@ -708,7 +716,6 @@ export default function FactureView({ factureId, profile, onBack, onEdit }: Fact
               )}
             </div>
 
-            {/* Footer */}
             <div className="facture-footer">
               <strong>{profile.company_name}</strong><br />
               Merci de votre confiance.
