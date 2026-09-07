@@ -563,7 +563,7 @@ export default function DashboardPage({ userId, profile, onGoTo }: ParametresPag
                       {fmtFull(m.total)} F
                     </div>
                   </div>
-                );
+                );  
               })}
             </div>
           </div>

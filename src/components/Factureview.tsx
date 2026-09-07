@@ -1,7 +1,7 @@
 // src/components/Factureview.tsx
 import { useEffect, useState, useRef } from 'react';
 import { supabase } from '../lib/supabase';
-import { Printer, ArrowLeft, CheckCircle, XCircle, Clock, AlertCircle, Download, Mail, MessageCircle } from 'lucide-react';
+import { Printer, ArrowLeft, CheckCircle, XCircle, Clock, AlertCircle, Download, Edit } from 'lucide-react';
 import html2pdf from 'html2pdf.js';
 import { updateStockForPaidInvoice, restoreStockForCancelledInvoice } from './Nouvelleventepage';
 import type { Facture, LigneFacture, Profile } from '../types';
@@ -10,6 +10,7 @@ interface FactureViewProps {
   factureId: string;
   profile: Profile;
   onBack: () => void;
+  onEdit?: () => void;
 }
 
 const fmt = (v: number) => new Intl.NumberFormat('fr-FR').format(Math.round(v));
@@ -34,51 +35,349 @@ function getPhoneNumbers(profile: Profile): string[] {
 
 const PRINT_CSS = `
   * { margin: 0; padding: 0; box-sizing: border-box; }
-  body { font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; color: #1a1a1a; background: white; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-  .facture { max-width: 800px; margin: 0 auto; padding: 40px; }
-  .header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 40px; padding-bottom: 30px; border-bottom: 3px solid #10b981; flex-wrap: wrap; gap: 16px; }
-  .company-name { font-size: 26px; font-weight: 900; text-transform: uppercase; color: #0a0f1e; letter-spacing: 0.05em; }
-  .logo { max-height: 60px; max-width: 180px; object-fit: contain; margin-bottom: 8px; display: block; }
-  .tagline { font-size: 12px; font-style: italic; color: #10b981; margin-top: 4px; }
-  .company-details { font-size: 11px; color: #6b7280; margin-top: 6px; line-height: 1.6; }
-  .nif-rc { font-size: 10px; color: #9ca3af; margin-top: 4px; }
-  .facture-info { text-align: right; }
-  .facture-label { font-size: 13px; font-weight: 700; color: #6b7280; text-transform: uppercase; letter-spacing: 0.1em; margin-bottom: 6px; }
-  .facture-numero { font-size: 24px; font-weight: 900; color: #10b981; }
-  .facture-date { font-size: 12px; color: #6b7280; margin-top: 4px; }
-  .statut-badge { display: inline-block; padding: 3px 10px; border-radius: 20px; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; margin-top: 8px; }
-  .s-brouillon { background: #f3f4f6; color: #6b7280; }
-  .s-emise     { background: #dbeafe; color: #1d4ed8; }
-  .s-payee     { background: #d1fae5; color: #065f46; }
-  .s-annulee   { background: #fee2e2; color: #991b1b; }
-  .parties { display: grid; grid-template-columns: 1fr 1fr; gap: 30px; margin-bottom: 35px; }
-  .partie-label { font-size: 10px; text-transform: uppercase; letter-spacing: 0.1em; color: #9ca3af; font-weight: 700; margin-bottom: 8px; }
-  .partie-nom { font-size: 15px; font-weight: 700; color: #111; }
-  .partie-detail { font-size: 12px; color: #6b7280; margin-top: 3px; line-height: 1.5; }
-  table { width: 100%; border-collapse: collapse; margin-bottom: 25px; }
-  thead { background: #0a0f1e; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-  th { padding: 12px 14px; text-align: left; font-size: 10px; text-transform: uppercase; letter-spacing: 0.1em; color: white; font-weight: 700; }
-  th.r, td.r { text-align: right; }
-  td { padding: 12px 14px; font-size: 12px; border-bottom: 1px solid #f3f4f6; }
-  tr:nth-child(even) td { background: #f9fafb; }
-  .td-name { font-weight: 600; color: #111; font-size: 13px; }
-  .td-ref { font-size: 10px; color: #9ca3af; margin-top: 2px; }
-  .totaux { display: flex; justify-content: flex-end; margin-bottom: 30px; }
-  .totaux-inner { width: 280px; }
-  .totaux-ligne { display: flex; justify-content: space-between; padding: 6px 0; font-size: 13px; color: #6b7280; }
-  .totaux-remise { color: #d97706; }
-  .totaux-total { display: flex; justify-content: space-between; align-items: center; padding: 12px 14px; font-size: 17px; font-weight: 900; border-top: 2px solid #e5e7eb; margin-top: 6px; background: #0a0f1e; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-  .totaux-total-label { color: #fff; text-transform: uppercase; }
-  .totaux-total-value { color: #10b981; }
-  .notes { border-top: 1px solid #e5e7eb; padding-top: 20px; margin-bottom: 20px; }
-  .notes-label { font-size: 10px; text-transform: uppercase; letter-spacing: 0.1em; color: #9ca3af; font-weight: 700; margin-bottom: 6px; }
-  .notes-text { font-size: 12px; color: #6b7280; line-height: 1.6; white-space: pre-wrap; }
-  .footer { border-top: 1px solid #e5e7eb; padding-top: 20px; font-size: 11px; color: #9ca3af; text-align: center; line-height: 1.6; }
-  .footer strong { color: #111; text-transform: uppercase; letter-spacing: 0.05em; }
-  @media print { .facture { padding: 30px; } }
+  body { 
+    font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; 
+    color: #000000;
+    background: #ffffff; 
+    -webkit-print-color-adjust: exact; 
+    print-color-adjust: exact;
+    min-height: 100vh;
+  }
+  .facture-wrapper {
+    max-width: 100%;
+    margin: 0 auto;
+    padding: 40px 50px;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    background: #ffffff;
+  }
+  @media print {
+    .facture-wrapper {
+      padding: 30px 40px;
+      min-height: 100vh;
+    }
+  }
+  .facture-content {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+  }
+  
+  .facture-logo {
+    text-align: center;
+    margin-bottom: 20px;
+  }
+  .facture-logo img {
+    max-height: 80px;
+    max-width: 200px;
+    object-fit: contain;
+  }
+  
+  .facture-company {
+    text-align: center;
+    margin-bottom: 15px;
+  }
+  .facture-company-name {
+    font-size: 26px;
+    font-weight: 900;
+    text-transform: uppercase;
+    color: #000000;
+    letter-spacing: 0.05em;
+  }
+  .facture-company-tagline {
+    font-size: 14px;
+    font-style: italic;
+    color: #059669;
+    margin-top: 2px;
+    font-weight: 500;
+  }
+  .facture-company-info {
+    font-size: 13px;
+    color: #1a1a1a;
+    margin-top: 6px;
+    line-height: 1.8;
+    font-weight: 400;
+  }
+  .facture-company-info div {
+    display: inline;
+  }
+  .facture-company-info .sep {
+    margin: 0 6px;
+    color: #888888;
+  }
+  .facture-company-numbers {
+    font-size: 12px;
+    color: #1a1a1a;
+    margin-top: 4px;
+    font-weight: 500;
+  }
+  
+  .facture-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    margin-bottom: 20px;
+    padding-bottom: 15px;
+    border-bottom: 3px solid #059669;
+    flex-wrap: wrap;
+    gap: 16px;
+  }
+  .facture-header-left {
+    flex: 1;
+  }
+  .facture-header-right {
+    text-align: right;
+    flex-shrink: 0;
+  }
+  .facture-number-label {
+    font-size: 13px;
+    font-weight: 700;
+    color: #333333;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    margin-bottom: 4px;
+  }
+  .facture-number {
+    font-size: 28px;
+    font-weight: 900;
+    color: #059669;
+  }
+  .facture-date {
+    font-size: 13px;
+    color: #1a1a1a;
+    margin-top: 4px;
+    font-weight: 400;
+  }
+  .facture-status {
+    display: inline-block;
+    padding: 4px 14px;
+    border-radius: 20px;
+    font-size: 12px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    margin-top: 8px;
+  }
+  .status-payee { background: #d1fae5; color: #065f46; }
+  .status-emise { background: #dbeafe; color: #1e40af; }
+  .status-annulee { background: #fee2e2; color: #991b1b; }
+  .status-brouillon { background: #f3f4f6; color: #4b5563; }
+  
+  .facture-client {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    background: #f8fafc;
+    border-radius: 10px;
+    padding: 14px 22px;
+    margin-bottom: 25px;
+    gap: 16px;
+    flex-wrap: wrap;
+    border-left: 5px solid #059669;
+  }
+  .facture-client-label {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    color: #666666;
+    font-weight: 700;
+  }
+  .facture-client-name {
+    font-size: 18px;
+    font-weight: 700;
+    color: #000000;
+  }
+  .facture-client-detail {
+    font-size: 13px;
+    color: #1a1a1a;
+    font-weight: 400;
+  }
+  
+  .facture-table-wrap {
+    display: flex;
+    flex-direction: column;
+    margin-bottom: 20px;
+    flex: 1;
+  }
+  .facture-table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+  .facture-table thead th {
+    background: #0a0f1e;
+    color: #ffffff;
+    padding: 14px 18px;
+    text-align: left;
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    font-weight: 700;
+    border-bottom: 3px solid #059669;
+  }
+  .facture-table thead th:last-child,
+  .facture-table thead th:nth-child(3),
+  .facture-table thead th:nth-child(4) {
+    text-align: right;
+  }
+  .facture-table tbody td {
+    padding: 14px 18px;
+    border-bottom: 1px solid #e5e7eb;
+    font-size: 14px;
+    vertical-align: middle;
+    color: #000000;
+    font-weight: 400;
+  }
+  .facture-table tbody td:last-child,
+  .facture-table tbody td:nth-child(3),
+  .facture-table tbody td:nth-child(4) {
+    text-align: right;
+  }
+  .facture-table tbody tr:last-child td {
+    border-bottom: none;
+  }
+  .facture-table tbody tr:nth-child(even) {
+    background: #fafafa;
+  }
+  .facture-table .product-name {
+    font-weight: 700;
+    color: #000000;
+    font-size: 15px;
+  }
+  .facture-table .product-ref {
+    font-size: 12px;
+    color: #555555;
+    margin-top: 2px;
+    font-weight: 400;
+  }
+  .facture-table .product-format {
+    font-size: 13px;
+    color: #1a1a1a;
+    font-weight: 400;
+  }
+  .facture-table .product-total {
+    font-weight: 700;
+    color: #000000;
+    font-size: 15px;
+  }
+  .facture-table .product-quantity {
+    font-weight: 600;
+    color: #000000;
+  }
+  
+  .facture-totals {
+    display: flex;
+    justify-content: flex-end;
+    padding-top: 20px;
+    border-top: 2px solid #e5e7eb;
+    margin-top: auto;
+  }
+  .facture-totals-box {
+    width: 320px;
+  }
+  .facture-totals-box .total-line {
+    display: flex;
+    justify-content: space-between;
+    padding: 6px 0;
+    font-size: 14px;
+    color: #1a1a1a;
+    font-weight: 400;
+  }
+  .facture-totals-box .total-line.discount {
+    color: #b45309;
+    font-weight: 600;
+  }
+  .facture-totals-box .total-grand {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 14px 20px;
+    margin-top: 10px;
+    background: #0a0f1e;
+    border-radius: 8px;
+  }
+  .facture-totals-box .total-grand .label {
+    color: #ffffff;
+    font-size: 17px;
+    font-weight: 900;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+  .facture-totals-box .total-grand .amount {
+    color: #10b981;
+    font-size: 22px;
+    font-weight: 900;
+  }
+  
+  .facture-avance {
+    display: flex;
+    justify-content: space-between;
+    padding: 6px 0;
+    font-size: 14px;
+    color: #1a1a1a;
+    font-weight: 400;
+  }
+  .facture-avance .amount {
+    font-weight: 600;
+    color: #d97706;
+  }
+  .facture-reste {
+    display: flex;
+    justify-content: space-between;
+    padding: 6px 0;
+    font-size: 14px;
+    font-weight: 700;
+    border-top: 1px dashed #e5e7eb;
+    padding-top: 8px;
+    margin-top: 4px;
+  }
+  .facture-reste .amount {
+    color: #dc2626;
+  }
+  .facture-reste.solde .amount {
+    color: #10b981;
+  }
+  
+  .facture-notes {
+    border-top: 1px solid #e5e7eb;
+    padding-top: 18px;
+    margin-top: 18px;
+  }
+  .facture-notes .label {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    color: #666666;
+    font-weight: 700;
+    margin-bottom: 6px;
+  }
+  .facture-notes .content {
+    font-size: 13px;
+    color: #1a1a1a;
+    line-height: 1.8;
+    white-space: pre-wrap;
+    font-weight: 400;
+  }
+  
+  .facture-footer {
+    border-top: 2px solid #e5e7eb;
+    padding-top: 20px;
+    margin-top: auto;
+    text-align: center;
+    font-size: 13px;
+    color: #333333;
+    line-height: 2;
+  }
+  .facture-footer strong {
+    color: #000000;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    font-size: 14px;
+    font-weight: 900;
+  }
 `;
 
-export default function FactureView({ factureId, profile, onBack }: FactureViewProps) {
+export default function FactureView({ factureId, profile, onBack, onEdit }: FactureViewProps) {
   const [facture, setFacture] = useState<Facture | null>(null);
   const [lignes, setLignes] = useState<LigneFacture[]>([]);
   const [loading, setLoading] = useState(true);
@@ -86,21 +385,29 @@ export default function FactureView({ factureId, profile, onBack }: FactureViewP
   const [error, setError] = useState<string | null>(null);
   const printRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    const load = async () => {
+  const loadFacture = async () => {
+    setLoading(true);
+    try {
       const { data: f } = await supabase
         .from('factures_comptable').select('*').eq('id', factureId).single();
+      
       const { data: l } = await supabase
         .from('facture_lignes_comptable').select('*')
         .eq('facture_id', factureId).order('ordre');
+      
       setFacture(f);
       setLignes(l || []);
+    } catch (err) {
+      console.error('Erreur chargement:', err);
+    } finally {
       setLoading(false);
-    };
-    load();
+    }
+  };
+
+  useEffect(() => {
+    loadFacture();
   }, [factureId]);
 
-  // Fonction pour mettre à jour le statut avec gestion du stock
   const updateStatut = async (newStatut: Facture['statut']) => {
     if (!facture || updating) return;
 
@@ -109,27 +416,19 @@ export default function FactureView({ factureId, profile, onBack }: FactureViewP
 
     try {
       const oldStatut = facture.statut;
-      console.log(`Changement de statut: ${oldStatut} → ${newStatut}`);
 
-      // Cas 1: Passage à "payée" (quel que soit l'ancien statut)
       if (newStatut === 'payee' && oldStatut !== 'payee') {
-        console.log('Facture payée → diminution du stock');
         await updateStockForPaidInvoice(factureId, profile.id);
       }
 
-      // Cas 2: Passage à "annulée" depuis "payée" → RESTAURER le stock
       if (newStatut === 'annulee' && oldStatut === 'payee') {
-        console.log('Facture annulée (était payée) → restauration du stock');
         await restoreStockForCancelledInvoice(factureId, profile.id);
       }
 
-      // Cas 3: Passage de "annulée" à autre chose (réactivation)
       if (oldStatut === 'annulee' && newStatut !== 'annulee') {
-        console.log('Réactivation de facture annulée → diminution du stock');
         await updateStockForPaidInvoice(factureId, profile.id);
       }
 
-      // Mise à jour du statut dans la base
       const updateData: any = {
         statut: newStatut,
         updated_at: new Date().toISOString()
@@ -146,9 +445,7 @@ export default function FactureView({ factureId, profile, onBack }: FactureViewP
 
       if (updateError) throw updateError;
 
-      // Mettre à jour l'état local
       setFacture(f => f ? { ...f, statut: newStatut } : f);
-      console.log(`Statut mis à jour avec succès: ${newStatut}`);
 
     } catch (err: any) {
       console.error('Erreur lors du changement de statut:', err);
@@ -181,22 +478,6 @@ export default function FactureView({ factureId, profile, onBack }: FactureViewP
     }).from(printRef.current).save();
   };
 
-  const handleShare = (type: 'email' | 'whatsapp') => {
-    if (!facture) return;
-    const subject = `Facture ${facture.numero} — ${profile.company_name}`;
-    const message = `Bonjour,\n\nVeuillez trouver ci-joint la facture n°${facture.numero}.\nMontant TTC : ${fmt(facture.total_ttc)} F CFA\n\nCordialement,\n${profile.company_name}`;
-    if (type === 'email') {
-      window.location.href = `mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(message)}`;
-    } else {
-      const phone = (facture.client_phone || '').replace(/\D/g, '');
-      if (phone) {
-        window.open(`https://wa.me/${phone}?text=${encodeURIComponent(message)}`, '_blank');
-      } else {
-        setError('Numéro de téléphone du client non disponible');
-      }
-    }
-  };
-
   if (loading) return <div className="text-center py-20 text-white/30 animate-pulse">Chargement de la facture…</div>;
   if (!facture) return <div className="text-center py-20 text-red-400">Facture introuvable</div>;
 
@@ -211,37 +492,27 @@ export default function FactureView({ factureId, profile, onBack }: FactureViewP
   const canMarkAsCancelled = facture.statut !== 'annulee' && !updating;
   const canMarkAsIssued = facture.statut === 'brouillon' && !updating;
 
-  const s = {
-    page: { maxWidth: '800px', margin: '0 auto', padding: '40px', fontFamily: "'Helvetica Neue', Helvetica, Arial, sans-serif", color: '#1a1a1a' } as React.CSSProperties,
-    header: { display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '40px', paddingBottom: '30px', borderBottom: '3px solid #10b981', flexWrap: 'wrap' as const, gap: '16px' },
-    coNom: { fontSize: '26px', fontWeight: 900, textTransform: 'uppercase' as const, color: '#0a0f1e', letterSpacing: '0.05em' },
-    coMeta: { fontSize: '11px', color: '#6b7280', marginTop: '8px', lineHeight: '1.6' },
-    nifRc: { fontSize: '10px', color: '#9ca3af', marginTop: '4px' },
-    facNum: { fontSize: '24px', fontWeight: 900, color: '#10b981' },
-    facLabel: { fontSize: '13px', fontWeight: 700, color: '#6b7280', textTransform: 'uppercase' as const, letterSpacing: '0.1em', marginBottom: '6px' },
-    facDate: { fontSize: '12px', color: '#6b7280', marginTop: '4px' },
-    partLabel: { fontSize: '10px', textTransform: 'uppercase' as const, letterSpacing: '0.1em', color: '#9ca3af', fontWeight: 700, marginBottom: '8px' },
-    partNom: { fontSize: '15px', fontWeight: 700, color: '#111' },
-    partDetail: { fontSize: '12px', color: '#6b7280', marginTop: '3px', lineHeight: '1.5' },
-    td: { padding: '12px 14px', borderBottom: '1px solid #f3f4f6', fontSize: '12px', verticalAlign: 'middle' as const },
-    tdR: { padding: '12px 14px', borderBottom: '1px solid #f3f4f6', fontSize: '13px', textAlign: 'right' as const, verticalAlign: 'middle' as const },
-  };
+  const statusClass = `status-${facture.statut}`;
 
-  const statutStyle = {
-    display: 'inline-block', padding: '3px 10px', borderRadius: '20px', fontSize: '10px',
-    fontWeight: 700, textTransform: 'uppercase' as const, letterSpacing: '0.05em', marginTop: '8px',
-    background: facture.statut === 'payee' ? '#d1fae5' : facture.statut === 'emise' ? '#dbeafe' : facture.statut === 'annulee' ? '#fee2e2' : '#f3f4f6',
-    color: facture.statut === 'payee' ? '#065f46' : facture.statut === 'emise' ? '#1d4ed8' : facture.statut === 'annulee' ? '#991b1b' : '#6b7280',
-  };
+  // Récupérer le montant de l'avance (avec valeur par défaut 0)
+  const montantAvance = (facture as any).montant_avance || 0;
+  const reste = facture.total_ttc - montantAvance;
+  const aReste = reste > 0 && facture.statut !== 'payee' && facture.statut !== 'annulee';
 
   return (
-    <div className="space-y-6 max-w-4xl mx-auto">
+    <div className="space-y-6 max-w-7xl mx-auto">
 
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <button onClick={onBack} className="flex items-center gap-2 text-white/40 hover:text-white transition text-sm">
           <ArrowLeft className="w-4 h-4" /> Retour aux factures
         </button>
         <div className="flex items-center gap-3 flex-wrap">
+          {onEdit && facture.statut !== 'payee' && facture.statut !== 'annulee' && (
+            <button onClick={() => onEdit()}
+              className="flex items-center gap-1.5 bg-blue-500/10 border border-blue-500/20 text-blue-400 hover:bg-blue-500/20 text-xs font-bold px-3 py-2 rounded-lg transition">
+              <Edit className="w-3.5 h-3.5" /> Modifier
+            </button>
+          )}
           {canMarkAsPaid && (
             <button onClick={() => updateStatut('payee')}
               disabled={updating}
@@ -271,16 +542,6 @@ export default function FactureView({ factureId, profile, onBack }: FactureViewP
             className="flex items-center gap-2 bg-white text-black font-bold px-5 py-2 rounded-xl transition hover:bg-zinc-100">
             <Printer className="w-4 h-4" /> Imprimer
           </button>
-          <button onClick={() => handleShare('email')}
-            className="flex items-center gap-2 bg-white/10 border border-white/20 text-white font-bold px-4 py-2 rounded-xl transition hover:bg-white/20"
-            title="Envoyer par email">
-            <Mail className="w-4 h-4" />
-          </button>
-          <button onClick={() => handleShare('whatsapp')}
-            className="flex items-center gap-2 bg-green-500/10 border border-green-500/20 text-green-400 font-bold px-4 py-2 rounded-xl transition hover:bg-green-500/20"
-            title="Envoyer par WhatsApp">
-            <MessageCircle className="w-4 h-4" />
-          </button>
         </div>
       </div>
 
@@ -292,122 +553,166 @@ export default function FactureView({ factureId, profile, onBack }: FactureViewP
 
       <div className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-full border text-xs font-bold ${cfg.color}`}>
         <StatutIcon className="w-3.5 h-3.5" /> {cfg.label}
+        {montantAvance > 0 && facture.statut !== 'payee' && facture.statut !== 'annulee' && (
+          <span className="ml-2 text-amber-400 bg-amber-500/10 px-2 py-0.5 rounded-full text-[10px]">
+            Avance: {fmt(montantAvance)} F
+          </span>
+        )}
       </div>
 
       <div className="bg-white rounded-2xl shadow-[0_20px_60px_rgba(0,0,0,0.4)] overflow-hidden">
         <style>{PRINT_CSS}</style>
         <div ref={printRef}>
-          <div style={s.page}>
+          <div className="facture-wrapper">
+            <div className="facture-content">
+              
+              {/* Logo centré */}
+              <div className="facture-logo">
+                {logoUrl && <img src={logoUrl} alt="Logo" />}
+              </div>
 
-            <div style={s.header}>
-              <div style={{ maxWidth: '60%' }}>
-                {logoUrl && <img src={logoUrl} alt="Logo" style={{ maxHeight: '60px', maxWidth: '180px', objectFit: 'contain', marginBottom: '8px', display: 'block' }} />}
-                <div style={s.coNom}>{profile.company_name}</div>
-                {tagline && <div style={{ fontSize: '12px', fontStyle: 'italic', color: '#10b981', marginTop: '4px' }}>{tagline}</div>}
-                <div style={s.coMeta}>
+              {/* Informations société */}
+              <div className="facture-company">
+                <div className="facture-company-name">{profile.company_name}</div>
+                {tagline && <div className="facture-company-tagline">{tagline}</div>}
+                <div className="facture-company-info">
                   {profile.address && <div>{profile.address}</div>}
-                  {phones.length > 0 && <div>Tél : {phones.join(' / ')}</div>}
+                  {phones.length > 0 && (
+                    <div>
+                      Tél : {phones.join(' / ')}
+                    </div>
+                  )}
                   {profile.email && <div>{profile.email}</div>}
                   {website && <div>{website}</div>}
                 </div>
                 {(profile.nif || profile.rc) && (
-                  <div style={s.nifRc}>
-                    {profile.nif && <span>NIF : {profile.nif}&nbsp;&nbsp;</span>}
+                  <div className="facture-company-numbers">
+                    {profile.nif && <span>NIF : {profile.nif}</span>}
+                    {profile.nif && profile.rc && <span style={{ margin: '0 8px' }}>|</span>}
                     {profile.rc && <span>RC : {profile.rc}</span>}
                   </div>
                 )}
               </div>
-              <div style={{ textAlign: 'right' }}>
-                <div style={s.facLabel}>Facture</div>
-                <div style={s.facNum}>{facture.numero}</div>
-                <div style={s.facDate}>Date : {fmtDate(facture.date_facture)}</div>
-                {facture.echeance && <div style={s.facDate}>Échéance : {fmtDate(facture.echeance)}</div>}
-                <div><span style={statutStyle}>{STATUT_CONFIG[facture.statut].label}</span></div>
-              </div>
-            </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '30px', marginBottom: '35px' }}>
-              <div style={{ background: '#f9fafb', borderRadius: '10px', padding: '14px 16px' }}>
-                <div style={s.partLabel}>Fournisseur</div>
-                <div style={s.partNom}>{profile.company_name}</div>
-                {profile.address && <div style={s.partDetail}>{profile.address}</div>}
-                {phones.length > 0 && <div style={s.partDetail}>Tél : {phones.join(' / ')}</div>}
-                {profile.email && <div style={s.partDetail}>{profile.email}</div>}
-              </div>
-              <div style={{ background: '#f9fafb', borderRadius: '10px', padding: '14px 16px' }}>
-                <div style={s.partLabel}>Facturé à</div>
-                <div style={s.partNom}>{facture.client_nom}</div>
-                {facture.client_phone && <div style={s.partDetail}>{facture.client_phone}</div>}
-                {facture.client_adresse && <div style={s.partDetail}>{facture.client_adresse}</div>}
-              </div>
-            </div>
-
-            <table style={{ width: '100%', borderCollapse: 'collapse', marginBottom: '25px' }}>
-              <thead>
-                <tr style={{ background: '#0a0f1e' }}>
-                  <th style={{ padding: '12px 14px', textAlign: 'left', fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.1em', color: 'white', fontWeight: 700, width: '30%' }}>Désignation</th>
-                  <th style={{ padding: '12px 14px', textAlign: 'left', fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.1em', color: 'white', fontWeight: 700, width: '20%' }}>Couleur / Format</th>
-                  <th style={{ padding: '12px 14px', textAlign: 'right', fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.1em', color: 'white', fontWeight: 700, width: '12%' }}>Qté (m²)</th>
-                  <th style={{ padding: '12px 14px', textAlign: 'right', fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.1em', color: 'white', fontWeight: 700, width: '18%' }}>Prix/m²</th>
-                  <th style={{ padding: '12px 14px', textAlign: 'right', fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.1em', color: 'white', fontWeight: 700, width: '20%' }}>Total</th>
-                 </tr>
-              </thead>
-              <tbody>
-                {lignes.map((l, idx) => (
-                  <tr key={l.id ?? idx} style={{ background: idx % 2 === 0 ? 'white' : '#f9fafb' }}>
-                    <td style={s.td}>
-                      <div style={{ fontWeight: 600, fontSize: '13px', color: '#111' }}>{l.designation}</div>
-                      {l.reference && <div style={{ fontSize: '10px', color: '#9ca3af', marginTop: '2px' }}>Réf : {l.reference}</div>}
-                     </td>
-                    <td style={s.td}>
-                      <span style={{ fontSize: '12px', color: '#6b7280' }}>
-                        {[l.couleur, l.format].filter(Boolean).join(' · ') || '—'}
-                      </span>
-                     </td>
-                    <td style={{ ...s.tdR, fontWeight: 600 }}>{l.quantite_m2} m²</td>
-                    <td style={s.tdR}>{fmt(l.prix_unitaire)}</td>
-                    <td style={{ ...s.tdR, fontWeight: 700, color: '#111' }}>{fmt(l.total_ligne)}</td>
-                   </tr>
-                ))}
-              </tbody>
-             </table>
-
-            <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '30px' }}>
-              <div style={{ width: '280px' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0', fontSize: '13px', color: '#6b7280' }}>
-                  <span>Sous-total HT</span><span>{fmt(facture.sous_total)} F</span>
+              {/* En-tête facture */}
+              <div className="facture-header">
+                <div className="facture-header-left">
+                  <div className="facture-client-label">Facturé à</div>
+                  <div className="facture-client-name">{facture.client_nom}</div>
+                  {facture.client_phone && <div className="facture-client-detail">{facture.client_phone}</div>}
+                  {facture.client_adresse && <div className="facture-client-detail">{facture.client_adresse}</div>}
                 </div>
-                {facture.remise_montant > 0 && (
-                  <div style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0', fontSize: '13px', color: '#d97706' }}>
-                    <span>Remise</span>
-                    <span>− {fmt(facture.remise_montant)} F</span>
+                <div className="facture-header-right">
+                  <div className="facture-number-label">Facture</div>
+                  <div className="facture-number">{facture.numero}</div>
+                  <div className="facture-date">Date : {fmtDate(facture.date_facture)}</div>
+                  {facture.echeance && <div className="facture-date">Échéance : {fmtDate(facture.echeance)}</div>}
+                  <div>
+                    <span className={`facture-status ${statusClass}`}>
+                      {STATUT_CONFIG[facture.statut].label}
+                    </span>
                   </div>
-                )}
-                {facture.tva_montant > 0 && (
-                  <div style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0', fontSize: '13px', color: '#6b7280' }}>
-                    <span>TVA{facture.tva_pct > 0 ? ` (${facture.tva_pct}%)` : ''}</span>
-                    <span>{fmt(facture.tva_montant)} F</span>
-                  </div>
-                )}
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '12px 14px', fontSize: '17px', fontWeight: 900, borderTop: '2px solid #e5e7eb', marginTop: '6px', background: '#0a0f1e' }}>
-                  <span style={{ color: '#fff', textTransform: 'uppercase' }}>Total TTC</span>
-                  <span style={{ color: '#10b981' }}>{fmt(facture.total_ttc)} F CFA</span>
                 </div>
               </div>
-            </div>
 
-            {facture.notes && (
-              <div style={{ borderTop: '1px solid #e5e7eb', paddingTop: '20px', marginBottom: '20px' }}>
-                <div style={{ fontSize: '10px', textTransform: 'uppercase', letterSpacing: '0.1em', color: '#9ca3af', fontWeight: 700, marginBottom: '6px' }}>Notes &amp; Conditions</div>
-                <div style={{ fontSize: '12px', color: '#6b7280', lineHeight: '1.6', whiteSpace: 'pre-wrap' }}>{facture.notes}</div>
+              {/* Tableau */}
+              <div className="facture-table-wrap">
+                <table className="facture-table">
+                  <thead>
+                    <tr>
+                      <th style={{ width: '30%' }}>Désignation</th>
+                      <th style={{ width: '20%' }}>Couleur / Format</th>
+                      <th style={{ width: '12%', textAlign: 'right' }}>Qté (m²)</th>
+                      <th style={{ width: '18%', textAlign: 'right' }}>Prix/m²</th>
+                      <th style={{ width: '20%', textAlign: 'right' }}>Total</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {lignes.length === 0 ? (
+                      <tr>
+                        <td colSpan={5} style={{ textAlign: 'center', padding: '40px 20px', color: '#666666', fontSize: '14px', fontWeight: '400' }}>
+                          Aucune ligne de facture
+                        </td>
+                      </tr>
+                    ) : (
+                      lignes.map((l, idx) => (
+                        <tr key={l.id ?? idx}>
+                          <td>
+                            <div className="product-name">{l.designation}</div>
+                            {l.reference && <div className="product-ref">Réf : {l.reference}</div>}
+                          </td>
+                          <td>
+                            <span className="product-format">
+                              {[l.couleur, l.format].filter(Boolean).join(' · ') || '—'}
+                            </span>
+                          </td>
+                          <td className="product-quantity">{l.quantite_m2} m²</td>
+                          <td>{fmt(l.prix_unitaire)}</td>
+                          <td className="product-total">{fmt(l.total_ligne)}</td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
               </div>
-            )}
 
-            <div style={{ borderTop: '1px solid #e5e7eb', paddingTop: '20px', fontSize: '11px', color: '#9ca3af', textAlign: 'center', lineHeight: '1.6' }}>
-              <strong style={{ color: '#111', textTransform: 'uppercase', letterSpacing: '0.05em' }}>{profile.company_name}</strong>
-              <br />Merci de votre confiance.
+              {/* Totaux */}
+              <div className="facture-totals">
+                <div className="facture-totals-box">
+                  <div className="total-line">
+                    <span>Sous-total HT</span>
+                    <span>{fmt(facture.sous_total)} F</span>
+                  </div>
+                  {facture.remise_montant > 0 && (
+                    <div className="total-line discount">
+                      <span>Remise</span>
+                      <span>− {fmt(facture.remise_montant)} F</span>
+                    </div>
+                  )}
+                  {facture.tva_montant > 0 && (
+                    <div className="total-line">
+                      <span>TVA{facture.tva_pct > 0 ? ` (${facture.tva_pct}%)` : ''}</span>
+                      <span>{fmt(facture.tva_montant)} F</span>
+                    </div>
+                  )}
+                  
+                  {/* Avance */}
+                  {montantAvance > 0 && (
+                    <div className="facture-avance">
+                      <span>Avance versée</span>
+                      <span className="amount">- {fmt(montantAvance)} F</span>
+                    </div>
+                  )}
+                  
+                  <div className="total-grand">
+                    <span className="label">Total TTC</span>
+                    <span className="amount">{fmt(facture.total_ttc)} F CFA</span>
+                  </div>
+                  
+                  {/* Reste à payer */}
+                  {montantAvance > 0 && (
+                    <div className={`facture-reste ${!aReste ? 'solde' : ''}`}>
+                      <span>{aReste ? 'Reste à payer' : '✅ Soldé'}</span>
+                      <span className="amount">{aReste ? fmt(reste) : '0'} F</span>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Notes */}
+              {facture.notes && (
+                <div className="facture-notes">
+                  <div className="label">Notes &amp; Conditions</div>
+                  <div className="content">{facture.notes}</div>
+                </div>
+              )}
             </div>
 
+            {/* Footer */}
+            <div className="facture-footer">
+              <strong>{profile.company_name}</strong><br />
+              Merci de votre confiance.
+            </div>
           </div>
         </div>
       </div>

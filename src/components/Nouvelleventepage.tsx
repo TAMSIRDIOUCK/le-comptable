@@ -348,6 +348,7 @@ export default function NouvelleVentePage({ userId, onFactureCreee, preselectedC
         tva_pct: tvaPct,
         tva_montant: tvaMontant,
         total_ttc: totalTTC,
+        montant_avance: 0, // Ajout du champ avance avec valeur par défaut 0
         notes: notes.trim() || null,
         created_at: new Date().toISOString(),
       };
