@@ -3,11 +3,13 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { supabase } from '../lib/supabase';
 import { AuthPage } from './Authpage';
 import { LandingPage } from './LandingPage';
+import { SubscriptionPage } from './SubscriptionPage';
+import { getSubscriptionInfo } from '../lib/subscription';
 import { Calculator } from 'lucide-react';
 import type { User } from '@supabase/supabase-js';
 import type { Profile } from '../types';
 
-type AppState = 'loading' | 'landing' | 'auth' | 'inactive' | 'app';
+type AppState = 'loading' | 'landing' | 'auth' | 'inactive' | 'subscription' | 'app';
 
 export interface AuthUser {
   id: string;
@@ -16,15 +18,18 @@ export interface AuthUser {
 }
 
 interface ClientAppProps {
-  children: (authUser: AuthUser, onLogout: () => void) => React.ReactNode;
+  children: (
+    authUser: AuthUser, 
+    onLogout: () => void, 
+    refreshSubscription: () => Promise<void>,
+    forceSubscription: () => void
+  ) => React.ReactNode;
 }
 
 export function ClientApp({ children }: ClientAppProps) {
   const [appState, setAppState] = useState<AppState>('loading');
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
-  // Empêche les appels concurrents à initUser
   const initLock = useRef(false);
-  // Empêche onAuthStateChange de rejouer après un checkSession initial réussi
   const initializedRef = useRef(false);
 
   const initUser = useCallback(async (u: User): Promise<void> => {
@@ -45,6 +50,9 @@ export function ClientApp({ children }: ClientAppProps) {
       }
 
       if (!prof) {
+        const trialEnds = new Date();
+        trialEnds.setDate(trialEnds.getDate() + 7);
+
         const { data: newProf, error: insertError } = await supabase
           .from('profiles_comptable')
           .insert({
@@ -52,6 +60,8 @@ export function ClientApp({ children }: ClientAppProps) {
             company_name: u.user_metadata?.company_name ?? u.email?.split('@')[0] ?? 'Mon Entreprise',
             email: u.email ?? '',
             is_active: true,
+            subscription_status: 'trial',
+            trial_ends_at: trialEnds.toISOString(),
           })
           .select()
           .single();
@@ -65,7 +75,16 @@ export function ClientApp({ children }: ClientAppProps) {
       }
 
       setAuthUser({ id: u.id, email: u.email ?? '', profile: prof });
-      setAppState(prof.is_active ? 'app' : 'inactive');
+
+      // Vérification initiale de l'abonnement
+      const sub = await getSubscriptionInfo(u.id);
+      if (!prof.is_active) {
+        setAppState('inactive');
+      } else if (!sub.isActive) {
+        setAppState('subscription');
+      } else {
+        setAppState('app');
+      }
     } catch (err) {
       console.error('Exception initUser:', err);
       setAppState('landing');
@@ -74,7 +93,20 @@ export function ClientApp({ children }: ClientAppProps) {
     }
   }, []);
 
-  // 1. Vérification initiale de session — une seule fois au montage
+  const refreshSubscription = useCallback(async () => {
+    if (!authUser) return;
+    const sub = await getSubscriptionInfo(authUser.id);
+    if (sub.isActive) {
+      setAppState('app');
+    } else {
+      setAppState('subscription');
+    }
+  }, [authUser]);
+
+  const forceSubscription = useCallback(() => {
+    setAppState('subscription');
+  }, []);
+
   useEffect(() => {
     const init = async () => {
       const { data: { session }, error } = await supabase.auth.getSession();
@@ -89,10 +121,8 @@ export function ClientApp({ children }: ClientAppProps) {
     init();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // 2. Listener auth — ne réagit qu'après l'init initiale
   useEffect(() => {
     const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
-      // Ignore les événements avant que checkSession soit terminé
       if (!initializedRef.current) return;
 
       if (event === 'SIGNED_IN' && session?.user) {
@@ -105,7 +135,6 @@ export function ClientApp({ children }: ClientAppProps) {
         setAppState('landing');
       }
 
-      // Gestion du lien de réinitialisation de mot de passe
       if (event === 'PASSWORD_RECOVERY') {
         setAppState('auth');
       }
@@ -114,23 +143,42 @@ export function ClientApp({ children }: ClientAppProps) {
     return () => subscription.unsubscribe();
   }, [initUser]);
 
+  useEffect(() => {
+    const urlParams = new URLSearchParams(window.location.search);
+    if (urlParams.get('paid') === '1' && authUser) {
+      setTimeout(() => {
+        refreshSubscription();
+        window.history.replaceState({}, '', window.location.pathname);
+      }, 1500);
+    }
+  }, [authUser, refreshSubscription]);
+
+  useEffect(() => {
+    if (appState !== 'app') return;
+
+    const interval = setInterval(async () => {
+      if (!authUser) return;
+      const sub = await getSubscriptionInfo(authUser.id);
+      if (!sub.isActive) {
+        setAppState('subscription');
+      }
+    }, 60000);
+
+    return () => clearInterval(interval);
+  }, [appState, authUser]);
+
   const handleLogout = useCallback(async () => {
     initLock.current = false;
     setAppState('loading');
     await supabase.auth.signOut();
-    // onAuthStateChange(SIGNED_OUT) prend le relais
   }, []);
 
   const handleAuthSuccess = useCallback(async () => {
-    // La session est déjà active via onAuthStateChange(SIGNED_IN)
-    // On force quand même une vérification au cas où le listener se serait déclenché avant init
     const { data: { session } } = await supabase.auth.getSession();
     if (session?.user) {
       await initUser(session.user);
     }
   }, [initUser]);
-
-  // ── Rendu selon l'état ──────────────────────────────────────────────────────
 
   if (appState === 'loading') {
     return (
@@ -181,8 +229,17 @@ export function ClientApp({ children }: ClientAppProps) {
     );
   }
 
+  if (appState === 'subscription' && authUser) {
+    return (
+      <SubscriptionPage
+        onBack={refreshSubscription}
+        onLogout={handleLogout}
+      />
+    );
+  }
+
   if (appState === 'app' && authUser) {
-    return <>{children(authUser, handleLogout)}</>;
+    return <>{children(authUser, handleLogout, refreshSubscription, forceSubscription)}</>;
   }
 
   return null;

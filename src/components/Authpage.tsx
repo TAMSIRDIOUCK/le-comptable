@@ -2,6 +2,7 @@
 import { useState, useEffect } from 'react';
 import { Calculator, ArrowLeft, Eye, EyeOff, Building2 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
+import { TRIAL_DAYS } from '../lib/subscription';
 
 const PROFILE_TABLE = 'profiles_comptable';
 
@@ -71,7 +72,7 @@ export function AuthPage({ onBack, onAuthSuccess }: AuthPageProps) {
   const [success, setSuccess]                 = useState('');
   const [isCallback, setIsCallback]           = useState(false);
 
-  // Gestion du callback OAuth / lien magique (hash ou code dans l'URL)
+  // Callback OAuth / lien magique
   useEffect(() => {
     const handleCallback = async () => {
       const hash   = window.location.hash;
@@ -81,13 +82,11 @@ export function AuthPage({ onBack, onAuthSuccess }: AuthPageProps) {
       if (!hash && !code) return;
 
       setIsCallback(true);
-      // Supabase résout automatiquement la session depuis le hash/code
       const { data: { session } } = await supabase.auth.getSession();
       if (session) {
         window.history.replaceState({}, '', window.location.pathname);
         onAuthSuccess?.();
       } else {
-        // Si pas encore de session, attendre l'événement SIGNED_IN
         const { data: { subscription } } = supabase.auth.onAuthStateChange((event, sess) => {
           if (event === 'SIGNED_IN' && sess) {
             subscription.unsubscribe();
@@ -121,6 +120,9 @@ export function AuthPage({ onBack, onAuthSuccess }: AuthPageProps) {
       .maybeSingle();
 
     if (!existing) {
+      const trialEnds = new Date();
+      trialEnds.setDate(trialEnds.getDate() + TRIAL_DAYS);
+
       await supabase.from(PROFILE_TABLE).insert({
         id: userId,
         company_name: cname,
@@ -129,6 +131,9 @@ export function AuthPage({ onBack, onAuthSuccess }: AuthPageProps) {
         nif: nifVal,
         email: emailAddr,
         is_active: true,
+        subscription_status: 'trial',
+        trial_ends_at: trialEnds.toISOString(),
+        subscription_expires_at: null,
         created_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
       });
@@ -163,7 +168,6 @@ export function AuthPage({ onBack, onAuthSuccess }: AuthPageProps) {
         );
 
         if (data.session) {
-          // Connexion directe (confirmation email désactivée côté Supabase)
           onAuthSuccess?.();
         } else {
           setSuccess(`Email de confirmation envoyé à ${email}. Vérifiez votre boîte mail.`);
@@ -191,15 +195,12 @@ export function AuthPage({ onBack, onAuthSuccess }: AuthPageProps) {
       if (e) { setError(translateError(e.message)); return; }
 
       if (data.user) {
-        // Garantit que le profil existe (ex. : compte créé hors app)
         await ensureProfile(
           data.user.id,
           data.user.user_metadata?.company_name ?? email.split('@')[0],
           '', '', '',
           email.trim().toLowerCase(),
         );
-        // onAuthStateChange(SIGNED_IN) dans ClientApp prend le relais,
-        // mais on appelle aussi onAuthSuccess pour déclencher initUser immédiatement.
         onAuthSuccess?.();
       }
     } catch (e: any) {
@@ -269,7 +270,6 @@ export function AuthPage({ onBack, onAuthSuccess }: AuthPageProps) {
           </button>
         )}
 
-        {/* Logo */}
         <div className="text-center mb-10">
           <div className="inline-flex items-center justify-center w-14 h-14 bg-emerald-500 rounded-2xl mb-4 shadow-[0_0_30px_rgba(16,185,129,0.4)]">
             <Calculator className="w-7 h-7 text-white" />
@@ -279,7 +279,6 @@ export function AuthPage({ onBack, onAuthSuccess }: AuthPageProps) {
         </div>
 
         <div className="bg-[#0d1627] border border-white/5 rounded-2xl p-8">
-          {/* Onglets login / register */}
           {mode !== 'reset' && (
             <div className="flex mb-6 bg-[#060d1a] rounded-xl p-1">
               {(['login', 'register'] as Mode[]).map((m) => (
@@ -306,7 +305,6 @@ export function AuthPage({ onBack, onAuthSuccess }: AuthPageProps) {
           )}
 
           <div className="space-y-4">
-            {/* Champs inscription */}
             {mode === 'register' && (
               <>
                 <div>
@@ -361,7 +359,6 @@ export function AuthPage({ onBack, onAuthSuccess }: AuthPageProps) {
               </>
             )}
 
-            {/* Email */}
             <div>
               <label className="text-white/40 text-xs font-bold uppercase tracking-wider mb-1.5 block">Email</label>
               <input
@@ -375,7 +372,6 @@ export function AuthPage({ onBack, onAuthSuccess }: AuthPageProps) {
               />
             </div>
 
-            {/* Mot de passe */}
             {mode !== 'reset' && (
               <>
                 <div>

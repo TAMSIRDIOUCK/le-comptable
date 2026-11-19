@@ -23,7 +23,8 @@ interface Ligne {
   reference: string;
   couleur: string;
   format: string;
-  quantite_m2: number;
+  unite: string; // ← Nouveau champ
+  quantite_m2: number; // On garde le nom de la colonne en BDD mais on l'utilise comme "quantité" générique
   prix_unitaire: number;
   remise_pct: number;
   total_ligne: number;
@@ -47,6 +48,7 @@ function makeLigne(): Ligne {
     reference: '',
     couleur: '',
     format: '',
+    unite: 'm²', // ← Valeur par défaut
     quantite_m2: 1,
     prix_unitaire: 0,
     remise_pct: 0,
@@ -348,7 +350,7 @@ export default function NouvelleVentePage({ userId, onFactureCreee, preselectedC
         tva_pct: tvaPct,
         tva_montant: tvaMontant,
         total_ttc: totalTTC,
-        montant_avance: 0, // Ajout du champ avance avec valeur par défaut 0
+        montant_avance: 0,
         notes: notes.trim() || null,
         created_at: new Date().toISOString(),
       };
@@ -380,6 +382,7 @@ export default function NouvelleVentePage({ userId, onFactureCreee, preselectedC
         reference: l.reference.trim() || null,
         couleur: l.couleur.trim() || null,
         format: l.format.trim() || null,
+        unite: l.unite, // ← Ajout du champ unite
         quantite_m2: l.quantite_m2,
         prix_unitaire: l.prix_unitaire,
         remise_pct: l.remise_pct,
@@ -536,8 +539,9 @@ export default function NouvelleVentePage({ userId, onFactureCreee, preselectedC
                 <th className="px-3 py-3 text-left text-xs font-bold uppercase tracking-wider text-white/30">Référence</th>
                 <th className="px-3 py-3 text-left text-xs font-bold uppercase tracking-wider text-white/30">Couleur</th>
                 <th className="px-3 py-3 text-left text-xs font-bold uppercase tracking-wider text-white/30">Format</th>
-                <th className="px-3 py-3 text-right text-xs font-bold uppercase tracking-wider text-white/30">Qté (m²)</th>
-                <th className="px-3 py-3 text-right text-xs font-bold uppercase tracking-wider text-white/30">Prix/m²</th>
+                <th className="px-3 py-3 text-center text-xs font-bold uppercase tracking-wider text-white/30">Unité</th> {/* ← Nouvelle colonne */}
+                <th className="px-3 py-3 text-right text-xs font-bold uppercase tracking-wider text-white/30">Qté</th> {/* ← Renommé */}
+                <th className="px-3 py-3 text-right text-xs font-bold uppercase tracking-wider text-white/30">Prix</th> {/* ← Renommé */}
                 <th className="px-3 py-3 text-right text-xs font-bold uppercase tracking-wider text-white/30">Remise %</th>
                 <th className="px-3 py-3 text-right text-xs font-bold uppercase tracking-wider text-white/30">Total</th>
                 <th className="px-3 py-3 w-10"></th>
@@ -604,6 +608,19 @@ export default function NouvelleVentePage({ userId, onFactureCreee, preselectedC
                       className="w-full bg-transparent text-white/70 placeholder-white/20 focus:outline-none focus:bg-[#060d1a] rounded-lg px-2 py-1.5 border border-transparent focus:border-white/20 transition text-xs" 
                     />
                   </td>
+
+                  {/* NOUVELLE CELLULE : Sélection de l'unité */}
+                  <td className="px-3 py-2">
+                    <select
+                      value={l.unite}
+                      onChange={e => updateLigne(l.id, { unite: e.target.value })}
+                      className="w-full bg-[#060d1a] text-white text-xs rounded-lg px-2 py-1.5 border border-white/10 focus:outline-none focus:border-emerald-500 transition appearance-none text-center cursor-pointer"
+                    >
+                      <option value="m²">m²</option>
+                      <option value="pcs">Pièce</option>
+                    </select>
+                  </td>
+
                   <td className="px-3 py-2">
                     <input 
                       type="number"

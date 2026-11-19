@@ -1,5 +1,5 @@
-// src/App.tsx (extrait modifié avec la gestion du client pré-sélectionné)
-import { useState } from 'react';
+// src/App.tsx
+import { useState, useEffect } from 'react';
 import { ClientApp, type AuthUser } from './components/Clientapp';
 import DashboardPage from './components/Dashboardpage';
 import ProduitsPage from "./components/produits/ProduitsPage";
@@ -7,17 +7,32 @@ import NouvelleVentePage from './components/Nouvelleventepage';
 import FacturesPage from './components/Facturespage';
 import ClientsPage from './components/Clientspage';
 import ParametresPage from './components/Parametrespage';
-import { Calculator, LayoutDashboard, Package, FileText, Plus, Users, Settings, Menu, X, LogOut } from 'lucide-react';
+import { getSubscriptionInfo, type SubscriptionInfo } from './lib/subscription';
+import { Calculator, LayoutDashboard, Package, FileText, Plus, Users, Settings, Menu, X, LogOut, AlertTriangle, ArrowRight } from 'lucide-react';
 import type { Profile, Client } from './types';
 
 type Tab = 'dashboard' | 'produits' | 'nouvelle-vente' | 'factures' | 'clients' | 'parametres';
 
-function AppShell({ authUser, onLogout }: { authUser: AuthUser; onLogout: () => void }) {
+interface AppShellProps {
+  authUser: AuthUser;
+  onLogout: () => void;
+  refreshSubscription: () => Promise<void>;
+  forceSubscription: () => void;
+}
+
+function AppShell({ authUser, onLogout, refreshSubscription, forceSubscription }: AppShellProps) {
   const [tab, setTab] = useState<Tab>('dashboard');
   const [profile, setProfile] = useState<Profile>(authUser.profile);
   const [menuOpen, setMenuOpen] = useState(false);
   const [openFactureId, setOpenFactureId] = useState<string | null>(null);
-  const [preselectedClient, setPreselectedClient] = useState<Client | null>(null); // ← Nouveau state
+  const [preselectedClient, setPreselectedClient] = useState<Client | null>(null);
+  
+  const [subInfo, setSubInfo] = useState<SubscriptionInfo | null>(null);
+
+  // Charger les infos d'abonnement au montage
+  useEffect(() => {
+    getSubscriptionInfo(authUser.id).then(setSubInfo);
+  }, [authUser.id]);
 
   const navItems: { key: Tab; label: string; icon: any; primary?: boolean }[] = [
     { key: 'dashboard', label: 'Tableau de bord', icon: LayoutDashboard },
@@ -33,11 +48,9 @@ function AppShell({ authUser, onLogout }: { authUser: AuthUser; onLogout: () => 
     if (factureId) setOpenFactureId(factureId);
     else setOpenFactureId(null);
     
-    // Gérer le client pré-sélectionné
     if (client) {
       setPreselectedClient(client);
     } else if (t !== 'nouvelle-vente') {
-      // Réinitialiser quand on quitte la page nouvelle vente
       setPreselectedClient(null);
     }
     
@@ -46,7 +59,7 @@ function AppShell({ authUser, onLogout }: { authUser: AuthUser; onLogout: () => 
 
   const handleFactureCreee = (factureId: string) => {
     navigate('factures', factureId);
-    setPreselectedClient(null); // Réinitialiser après création
+    setPreselectedClient(null);
   };
 
   const handleCreerFactureFromClient = (client: Client) => {
@@ -55,8 +68,9 @@ function AppShell({ authUser, onLogout }: { authUser: AuthUser; onLogout: () => 
 
   return (
     <div className="min-h-screen bg-[#060d1a] font-['DM_Sans',_system-ui,_sans-serif]">
-      {/* Sidebar desktop - inchangée */}
-      <aside className="fixed left-0 top-0 bottom-0 w-60 bg-[#0a0f1e] border-r border-white/5 flex flex-col z-30 hidden lg:flex">
+      
+      {/* Sidebar desktop (Gauche) */}
+      <aside className="fixed left-0 top-0 bottom-0 w-60 bg-[#0a0f1e] border-r border-white/5 flex flex-col z-50 hidden lg:flex">
         <div className="p-6 border-b border-white/5">
           <div className="flex items-center gap-3">
             <div className="w-9 h-9 bg-emerald-500 rounded-xl flex items-center justify-center shadow-[0_0_15px_rgba(16,185,129,0.4)]">
@@ -98,8 +112,8 @@ function AppShell({ authUser, onLogout }: { authUser: AuthUser; onLogout: () => 
         </div>
       </aside>
 
-      {/* Header mobile - inchangé */}
-      <header className="lg:hidden fixed top-0 left-0 right-0 z-40 bg-[#0a0f1e]/95 backdrop-blur border-b border-white/5 h-14 flex items-center justify-between px-4">
+      {/* Header mobile (Haut) */}
+      <header className="lg:hidden fixed top-0 left-0 right-0 z-50 bg-[#0a0f1e]/95 backdrop-blur border-b border-white/5 h-14 flex items-center justify-between px-4">
         <div className="flex items-center gap-2.5">
           <div className="w-8 h-8 bg-emerald-500 rounded-lg flex items-center justify-center">
             <Calculator className="w-4 h-4 text-white" />
@@ -111,9 +125,9 @@ function AppShell({ authUser, onLogout }: { authUser: AuthUser; onLogout: () => 
         </button>
       </header>
 
-      {/* Menu mobile overlay - inchangé */}
+      {/* Menu mobile overlay */}
       {menuOpen && (
-        <div className="lg:hidden fixed inset-0 z-30 bg-black/60 backdrop-blur-sm" onClick={() => setMenuOpen(false)}>
+        <div className="lg:hidden fixed inset-0 z-40 bg-black/60 backdrop-blur-sm" onClick={() => setMenuOpen(false)}>
           <div className="absolute left-0 top-14 bottom-0 w-64 bg-[#0a0f1e] border-r border-white/5 p-4 space-y-1 overflow-y-auto" onClick={e => e.stopPropagation()}>
             <div className="px-4 py-2 mb-2">
               <div className="text-white/40 text-xs uppercase tracking-wide">Entreprise</div>
@@ -131,31 +145,55 @@ function AppShell({ authUser, onLogout }: { authUser: AuthUser; onLogout: () => 
         </div>
       )}
 
-      {/* Contenu principal */}
-      <main className="lg:pl-60">
-        <div className="min-h-screen pt-14 lg:pt-0 p-4 sm:p-6 lg:p-8">
+      {/* Zone de contenu principal (Droite) */}
+      <main className="lg:pl-60 pt-14 lg:pt-0 pb-16 lg:pb-0 flex flex-col min-h-screen">
+        
+        {/* Bandeau d'alerte (Prend toute la largeur du contenu) */}
+        {subInfo && subInfo.daysLeft <= 5 && (
+          <div className="bg-amber-500/10 border-b border-amber-500/20 px-4 py-3 sm:px-6 lg:px-8 shrink-0">
+            <div className="flex flex-col sm:flex-row items-center justify-between gap-3 max-w-7xl mx-auto">
+              <div className="flex items-center gap-3 text-amber-400 w-full sm:w-auto text-center sm:text-left">
+                <AlertTriangle className="w-5 h-5 shrink-0" />
+                <p className="text-sm font-medium">
+                  {subInfo.daysLeft === 0 
+                    ? "Votre abonnement a expiré. Renouvelez pour continuer." 
+                    : `Attention : votre abonnement expire dans ${subInfo.daysLeft} jour${subInfo.daysLeft > 1 ? 's' : ''}.`}
+                </p>
+              </div>
+              <button
+                onClick={() => forceSubscription()}
+                className="flex items-center justify-center gap-2 bg-amber-500 hover:bg-amber-400 text-black text-xs font-bold px-4 py-2 rounded-lg transition shrink-0 w-full sm:w-auto mt-2 sm:mt-0"
+              >
+                Renouveler maintenant <ArrowRight className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Contenu des pages */}
+        <div className="flex-1 p-4 sm:p-6 lg:p-8">
           {tab === 'dashboard' && <DashboardPage userId={authUser.id} profile={profile} onGoTo={t => navigate(t as Tab)} />}
           {tab === 'produits' && <ProduitsPage userId={authUser.id} />}
           {tab === 'nouvelle-vente' && (
             <NouvelleVentePage 
               userId={authUser.id} 
               onFactureCreee={handleFactureCreee} 
-              preselectedClient={preselectedClient}  // ← Passer le client pré-sélectionné
+              preselectedClient={preselectedClient} 
             />
           )}
           {tab === 'factures' && <FacturesPage userId={authUser.id} profile={profile} onNouvelleFacture={() => navigate('nouvelle-vente')} openFactureId={openFactureId} />}
           {tab === 'clients' && (
             <ClientsPage 
               userId={authUser.id} 
-              onCreerFacture={handleCreerFactureFromClient}  // ← Passer la callback
+              onCreerFacture={handleCreerFactureFromClient} 
             />
           )}
           {tab === 'parametres' && <ParametresPage profile={profile} onProfileUpdated={setProfile} onLogout={onLogout} />}
         </div>
       </main>
 
-      {/* Bottom nav mobile - inchangé */}
-      <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-30 bg-[#0a0f1e]/95 backdrop-blur border-t border-white/5 grid grid-cols-5 h-16">
+      {/* Bottom nav mobile */}
+      <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-50 bg-[#0a0f1e]/95 backdrop-blur border-t border-white/5 grid grid-cols-5 h-16">
         {[
           { key: 'dashboard' as Tab, icon: LayoutDashboard, label: 'Accueil' },
           { key: 'produits' as Tab, icon: Package, label: 'Stock' },
@@ -190,7 +228,14 @@ function AppShell({ authUser, onLogout }: { authUser: AuthUser; onLogout: () => 
 export default function App() {
   return (
     <ClientApp>
-      {(authUser, onLogout) => <AppShell authUser={authUser} onLogout={onLogout} />}
+      {(authUser: AuthUser, onLogout, refreshSubscription, forceSubscription) => (
+        <AppShell 
+          authUser={authUser} 
+          onLogout={onLogout} 
+          refreshSubscription={refreshSubscription}
+          forceSubscription={forceSubscription}
+        />
+      )}
     </ClientApp>
   );
 }
