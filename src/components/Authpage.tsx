@@ -1,6 +1,6 @@
 // src/components/AuthPage.tsx
 import { useState, useEffect } from 'react';
-import { Calculator, ArrowLeft, Eye, EyeOff, Building2 } from 'lucide-react';
+import { Calculator, ArrowLeft, Eye, EyeOff, Building2, AlertTriangle } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { TRIAL_DAYS } from '../lib/subscription';
 
@@ -8,6 +8,17 @@ const PROFILE_TABLE = 'profiles_comptable';
 
 type Mode = 'login' | 'register' | 'reset';
 
+/* ------------------------------------------------------------------ */
+/*  Vérification de la config Supabase (affichée uniquement en DEV)    */
+/* ------------------------------------------------------------------ */
+const SUPABASE_URL: string = (import.meta.env.VITE_SUPABASE_URL as string) ?? '';
+
+// Un identifiant de projet Supabase fait 20 caractères : https://xxxxxxxxxxxxxxxxxxxx.supabase.co
+const isSupabaseUrlValid = /^https:\/\/[a-z0-9]{20}\.supabase\.co\/?$/.test(SUPABASE_URL);
+
+/* ------------------------------------------------------------------ */
+/*  Champ mot de passe                                                 */
+/* ------------------------------------------------------------------ */
 function PasswordInput({
   value, onChange, onKeyDown, show, onToggle,
   placeholder = '••••••••',
@@ -56,6 +67,45 @@ const getBaseUrl = (): string => {
   return '';
 };
 
+/* ------------------------------------------------------------------ */
+/*  Traduction des erreurs                                             */
+/* ------------------------------------------------------------------ */
+const isNetworkError = (msg: string): boolean => {
+  const m = msg.toLowerCase();
+  return (
+    m.includes('failed to fetch') ||
+    m.includes('networkerror') ||
+    m.includes('network request failed') ||
+    m.includes('load failed') ||
+    m.includes('err_name_not_resolved')
+  );
+};
+
+const translateError = (msg: string): string => {
+  if (!msg) return 'Une erreur est survenue. Réessayez.';
+
+  if (isNetworkError(msg)) {
+    return "Impossible de joindre le serveur. Vérifiez votre connexion internet. Si le problème persiste, contactez le support.";
+  }
+  if (msg.includes('already registered'))
+    return 'Cet email est déjà utilisé.';
+  if (msg.includes('Invalid login') || msg.includes('invalid_credentials'))
+    return 'Email ou mot de passe incorrect.';
+  if (msg.includes('Email not confirmed'))
+    return 'Email non confirmé. Vérifiez votre boîte mail.';
+  if (msg.includes('Password should be at least'))
+    return 'Mot de passe trop court (6 caractères min.)';
+  if (msg.toLowerCase().includes('rate limit') || msg.includes('over_email_send_rate_limit'))
+    return 'Trop de tentatives. Patientez quelques minutes avant de réessayer.';
+  if (msg.includes('User already registered'))
+    return 'Cet email est déjà utilisé.';
+
+  return msg;
+};
+
+/* ------------------------------------------------------------------ */
+/*  Page d'authentification                                            */
+/* ------------------------------------------------------------------ */
 export function AuthPage({ onBack, onAuthSuccess }: AuthPageProps) {
   const [mode, setMode]                       = useState<Mode>('login');
   const [companyName, setCompanyName]         = useState('');
@@ -74,6 +124,8 @@ export function AuthPage({ onBack, onAuthSuccess }: AuthPageProps) {
 
   // Callback OAuth / lien magique
   useEffect(() => {
+    let unsubscribe: (() => void) | undefined;
+
     const handleCallback = async () => {
       const hash   = window.location.hash;
       const params = new URLSearchParams(window.location.search);
@@ -82,79 +134,102 @@ export function AuthPage({ onBack, onAuthSuccess }: AuthPageProps) {
       if (!hash && !code) return;
 
       setIsCallback(true);
-      const { data: { session } } = await supabase.auth.getSession();
-      if (session) {
-        window.history.replaceState({}, '', window.location.pathname);
-        onAuthSuccess?.();
-      } else {
-        const { data: { subscription } } = supabase.auth.onAuthStateChange((event, sess) => {
-          if (event === 'SIGNED_IN' && sess) {
-            subscription.unsubscribe();
-            window.history.replaceState({}, '', window.location.pathname);
-            onAuthSuccess?.();
-          }
-        });
+      try {
+        const { data: { session } } = await supabase.auth.getSession();
+
+        if (session) {
+          window.history.replaceState({}, '', window.location.pathname);
+          onAuthSuccess?.();
+        } else {
+          const { data: { subscription } } = supabase.auth.onAuthStateChange((event, sess) => {
+            if (event === 'SIGNED_IN' && sess) {
+              subscription.unsubscribe();
+              window.history.replaceState({}, '', window.location.pathname);
+              onAuthSuccess?.();
+            }
+          });
+          unsubscribe = () => subscription.unsubscribe();
+        }
+      } catch (e: any) {
+        setError(translateError(e?.message ?? ''));
+      } finally {
+        setIsCallback(false);
       }
-      setIsCallback(false);
     };
 
     handleCallback();
+
+    return () => {
+      unsubscribe?.();
+    };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const translateError = (msg: string): string => {
-    if (msg.includes('already registered'))                       return 'Cet email est déjà utilisé.';
-    if (msg.includes('Invalid login') || msg.includes('invalid_credentials')) return 'Email ou mot de passe incorrect.';
-    if (msg.includes('Email not confirmed'))                      return 'Email non confirmé. Vérifiez votre boîte mail.';
-    if (msg.includes('Password should be at least'))              return 'Mot de passe trop court (6 caractères min.)';
-    return msg;
-  };
-
+  /**
+   * Crée le profil s'il n'existe pas encore.
+   * Ne bloque jamais la connexion : une erreur ici est seulement loguée.
+   */
   const ensureProfile = async (
     userId: string, cname: string, addr: string,
     ph: string, nifVal: string, emailAddr: string,
   ) => {
-    const { data: existing } = await supabase
-      .from(PROFILE_TABLE)
-      .select('id')
-      .eq('id', userId)
-      .maybeSingle();
+    try {
+      const { data: existing, error: selectError } = await supabase
+        .from(PROFILE_TABLE)
+        .select('id')
+        .eq('id', userId)
+        .maybeSingle();
 
-    if (!existing) {
-      const trialEnds = new Date();
-      trialEnds.setDate(trialEnds.getDate() + TRIAL_DAYS);
+      if (selectError) {
+        console.warn('[AuthPage] Lecture du profil impossible :', selectError.message);
+        return;
+      }
 
-      await supabase.from(PROFILE_TABLE).insert({
-        id: userId,
-        company_name: cname,
-        address: addr,
-        phone: ph,
-        nif: nifVal,
-        email: emailAddr,
-        is_active: true,
-        subscription_status: 'trial',
-        trial_ends_at: trialEnds.toISOString(),
-        subscription_expires_at: null,
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      });
+      if (!existing) {
+        const trialEnds = new Date();
+        trialEnds.setDate(trialEnds.getDate() + TRIAL_DAYS);
+        const now = new Date().toISOString();
+
+        const { error: insertError } = await supabase.from(PROFILE_TABLE).insert({
+          id: userId,
+          company_name: cname,
+          address: addr,
+          phone: ph,
+          nif: nifVal,
+          email: emailAddr,
+          is_active: true,
+          subscription_status: 'trial',
+          trial_ends_at: trialEnds.toISOString(),
+          subscription_expires_at: null,
+          created_at: now,
+          updated_at: now,
+        });
+
+        if (insertError) {
+          console.warn('[AuthPage] Création du profil impossible :', insertError.message);
+        }
+      }
+    } catch (e) {
+      console.warn('[AuthPage] ensureProfile a échoué :', e);
     }
   };
 
   const handleRegister = async () => {
-    if (!companyName.trim())       return setError("Nom de l'entreprise requis");
-    if (!email.trim() || !email.includes('@')) return setError('Email invalide');
-    if (!password)                 return setError('Mot de passe requis');
-    if (password.length < 6)      return setError('Mot de passe trop court (6 min.)');
-    if (password !== confirmPassword) return setError('Les mots de passe ne correspondent pas');
+    const cleanEmail = email.trim().toLowerCase();
+
+    if (!companyName.trim())              return setError("Nom de l'entreprise requis");
+    if (!cleanEmail || !cleanEmail.includes('@')) return setError('Email invalide');
+    if (!password)                        return setError('Mot de passe requis');
+    if (password.length < 6)              return setError('Mot de passe trop court (6 min.)');
+    if (password !== confirmPassword)     return setError('Les mots de passe ne correspondent pas');
 
     setLoading(true);
     setError('');
     try {
       const { data, error: e } = await supabase.auth.signUp({
-        email: email.trim().toLowerCase(),
+        email: cleanEmail,
         password,
         options: {
-          data: { company_name: companyName },
+          data: { company_name: companyName.trim() },
           emailRedirectTo: `${getBaseUrl()}/auth/callback`,
         },
       });
@@ -164,13 +239,13 @@ export function AuthPage({ onBack, onAuthSuccess }: AuthPageProps) {
       if (data.user) {
         await ensureProfile(
           data.user.id, companyName.trim(), address.trim(),
-          phone.trim(), nif.trim(), email.trim().toLowerCase(),
+          phone.trim(), nif.trim(), cleanEmail,
         );
 
         if (data.session) {
           onAuthSuccess?.();
         } else {
-          setSuccess(`Email de confirmation envoyé à ${email}. Vérifiez votre boîte mail.`);
+          setSuccess(`Email de confirmation envoyé à ${cleanEmail}. Vérifiez votre boîte mail.`);
         }
       }
     } catch (e: any) {
@@ -181,14 +256,16 @@ export function AuthPage({ onBack, onAuthSuccess }: AuthPageProps) {
   };
 
   const handleLogin = async () => {
-    if (!email.trim() || !email.includes('@')) return setError('Email invalide');
+    const cleanEmail = email.trim().toLowerCase();
+
+    if (!cleanEmail || !cleanEmail.includes('@')) return setError('Email invalide');
     if (!password) return setError('Mot de passe requis');
 
     setLoading(true);
     setError('');
     try {
       const { data, error: e } = await supabase.auth.signInWithPassword({
-        email: email.trim().toLowerCase(),
+        email: cleanEmail,
         password,
       });
 
@@ -197,13 +274,14 @@ export function AuthPage({ onBack, onAuthSuccess }: AuthPageProps) {
       if (data.user) {
         await ensureProfile(
           data.user.id,
-          data.user.user_metadata?.company_name ?? email.split('@')[0],
+          data.user.user_metadata?.company_name ?? cleanEmail.split('@')[0],
           '', '', '',
-          email.trim().toLowerCase(),
+          cleanEmail,
         );
         onAuthSuccess?.();
       }
     } catch (e: any) {
+      console.error('[AuthPage] Erreur de connexion :', e);
       setError(translateError(e?.message ?? ''));
     } finally {
       setLoading(false);
@@ -211,16 +289,18 @@ export function AuthPage({ onBack, onAuthSuccess }: AuthPageProps) {
   };
 
   const handleReset = async () => {
-    if (!email.trim()) return setError('Email requis');
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail) return setError('Email requis');
+
     setLoading(true);
     setError('');
     try {
       const { error: e } = await supabase.auth.resetPasswordForEmail(
-        email.trim().toLowerCase(),
+        cleanEmail,
         { redirectTo: `${getBaseUrl()}/auth/callback` },
       );
       if (e) setError(translateError(e.message));
-      else setSuccess(`Lien de réinitialisation envoyé à ${email}.`);
+      else setSuccess(`Lien de réinitialisation envoyé à ${cleanEmail}.`);
     } catch (e: any) {
       setError(translateError(e?.message ?? ''));
     } finally {
@@ -229,6 +309,7 @@ export function AuthPage({ onBack, onAuthSuccess }: AuthPageProps) {
   };
 
   const handleSubmit = () => {
+    if (loading) return;
     setError('');
     setSuccess('');
     if (mode === 'reset')    return handleReset();
@@ -268,6 +349,22 @@ export function AuthPage({ onBack, onAuthSuccess }: AuthPageProps) {
           >
             <ArrowLeft className="w-4 h-4" /> Retour
           </button>
+        )}
+
+        {/* Alerte config : visible uniquement en développement */}
+        {import.meta.env.DEV && !isSupabaseUrlValid && (
+          <div className="mb-6 flex gap-3 bg-amber-500/10 border border-amber-500/30 text-amber-300 text-sm rounded-xl px-4 py-3">
+            <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5" />
+            <div>
+              <p className="font-bold mb-1">Configuration Supabase suspecte</p>
+              <p className="text-amber-300/80">
+                <code>VITE_SUPABASE_URL</code> ({SUPABASE_URL || 'vide'}) ne ressemble pas à
+                une URL de projet valide (https://&lt;20 caractères&gt;.supabase.co).
+                Copiez l'URL exacte depuis Supabase → Project Settings → API, puis
+                redémarrez le serveur de dev.
+              </p>
+            </div>
+          </div>
         )}
 
         <div className="text-center mb-10">
