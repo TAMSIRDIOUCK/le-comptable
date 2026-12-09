@@ -21,6 +21,7 @@ import {
 interface SubscriptionPageProps {
   onBack?: () => void;
   onLogout?: () => void;
+  onSuccess?: () => void; // <-- Ajout d'une prop pour gérer le retour au dashboard
 }
 
 function isValidSenegalPhone(phone: string): boolean {
@@ -49,15 +50,57 @@ function getPaymentErrorMessage(error: unknown): string {
   return message || 'Une erreur est survenue pendant le paiement.';
 }
 
-export function SubscriptionPage({ onBack, onLogout }: SubscriptionPageProps) {
+export function SubscriptionPage({ onBack, onLogout, onSuccess }: SubscriptionPageProps) {
   const [info, setInfo] = useState<SubscriptionInfo | null>(null);
   const [loading, setLoading] = useState(true);
   const [paying, setPaying] = useState(false);
   const [error, setError] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
+  
+  // État pour gérer l'écran de succès après paiement
+  const [paymentSuccess, setPaymentSuccess] = useState(false);
 
+  // =====================================================
+  // 1. GESTION DU RETOUR DE PAIEMENT (URL ?paid=1)
+  // =====================================================
   useEffect(() => {
+    const query = new URLSearchParams(window.location.search);
+    
+    if (query.get('paid') === '1') {
+      setPaymentSuccess(true);
+      setLoading(false); // On cache le loader principal
+      
+      // Attendre 4 secondes pour que le webhook UnitechPay valide le paiement dans Supabase
+      const timer = setTimeout(async () => {
+        const { data: { user } } = await supabase.auth.getUser();
+        if (user) {
+          // Recharger les infos
+          const newSub = await getSubscriptionInfo(user.id);
+          
+          if (newSub?.isActive) {
+            // Si on a une fonction onSuccess passée par le parent
+            if (onSuccess) {
+              onSuccess();
+            } else if (onBack) {
+              onBack(); // Sinon, on utilise onBack
+            } else {
+              // Au pire, on recharge la page sans le paramètre ?paid=1
+              window.location.href = window.location.pathname;
+            }
+          } else {
+            // Si le webhook n'a pas encore répondu, on attend encore un peu
+            setTimeout(() => {
+              window.location.href = window.location.pathname;
+            }, 3000);
+          }
+        }
+      }, 4000);
+
+      return () => clearTimeout(timer);
+    }
+
+    // Chargement normal des données si on n'est pas en retour de paiement
     let mounted = true;
 
     async function loadSubscription() {
@@ -92,8 +135,12 @@ export function SubscriptionPage({ onBack, onLogout }: SubscriptionPageProps) {
 
     loadSubscription();
     return () => { mounted = false; };
-  }, []);
+  }, [onBack, onSuccess]);
 
+
+  // =====================================================
+  // 2. PAIEMENT VIA UNITECHPAY
+  // =====================================================
   const handlePay = async () => {
     if (paying) return;
     setError('');
@@ -157,6 +204,28 @@ export function SubscriptionPage({ onBack, onLogout }: SubscriptionPageProps) {
       setPaying(false);
     }
   };
+
+  // =====================================================
+  // 3. AFFICHAGE
+  // =====================================================
+
+  // Écran de succès (après retour d'UnitechPay)
+  if (paymentSuccess) {
+    return (
+      <div className="min-h-screen bg-[#0a0f1e] flex items-center justify-center px-4">
+        <div className="bg-[#0d1627] border border-white/5 rounded-2xl p-8 max-w-md w-full text-center">
+          <div className="w-20 h-20 bg-emerald-500/20 rounded-full flex items-center justify-center mx-auto mb-6">
+            <Check className="w-10 h-10 text-emerald-400" />
+          </div>
+          <h2 className="text-white text-2xl font-black mb-2">Paiement validé !</h2>
+          <p className="text-white/50 text-sm mb-6">
+            Votre paiement a bien été pris en compte. Redirection vers votre espace...
+          </p>
+          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-emerald-500 mx-auto" />
+        </div>
+      </div>
+    );
+  }
 
   if (loading) {
     return (
