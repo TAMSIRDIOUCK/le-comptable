@@ -1,9 +1,9 @@
 // src/lib/subscription.ts
 import { supabase } from "./supabase";
 
-export const SUBSCRIPTION_PRICE = 500;
-export const SUBSCRIPTION_CURRENCY = "XOF";
-export const TRIAL_DAYS = 7; // <-- Remis ici pour corriger l'erreur de build
+export const SUBSCRIPTION_PRICE = 10000; // <-- Modifié pour 10 000
+export const SUBSCRIPTION_CURRENCY = "FCFA"; // Mis en FCFA pour l'affichage
+export const TRIAL_DAYS = 7;
 
 export type SubscriptionStatus = "trial" | "active" | "expired" | "pending";
 
@@ -14,7 +14,6 @@ export interface SubscriptionInfo {
   isActive: boolean;
 }
 
-// Calcul du nombre de jours restants
 function daysBetween(from: Date, to: Date): number {
   return Math.max(
     0,
@@ -25,7 +24,6 @@ function daysBetween(from: Date, to: Date): number {
 export async function getSubscriptionInfo(
   userId: string
 ): Promise<SubscriptionInfo> {
-  // On interroge la table 'subscriptions' (remplie par le webhook UnitechPay)
   const { data, error } = await supabase
     .from("subscriptions")
     .select("status, expires_at")
