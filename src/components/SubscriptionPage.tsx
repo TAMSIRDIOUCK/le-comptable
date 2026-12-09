@@ -23,9 +23,6 @@ interface SubscriptionPageProps {
   onLogout?: () => void;
 }
 
-// =====================================================
-// VALIDATION DU NUMÉRO SÉNÉGALAIS
-// =====================================================
 function isValidSenegalPhone(phone: string): boolean {
   const cleaned = phone.replace(/[\s().-]/g, '');
   return (
@@ -42,29 +39,16 @@ function normalizeSenegalPhone(phone: string): string {
   return `+221${cleaned}`;
 }
 
-// =====================================================
-// EXTRACTION DES ERREURS
-// =====================================================
 function getPaymentErrorMessage(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error);
 
-  if (
-    message.toLowerCase().includes('return_url') ||
-    message.toLowerCase().includes('domaine')
-  ) {
-    return (
-      'UnitechPay refuse notre adresse de retour. ' +
-      'Le domaine https://le-comptable.vercel.app doit être ' +
-      'autorisé dans votre compte marchand UnitechPay.'
-    );
+  if (message.toLowerCase().includes('return_url') || message.toLowerCase().includes('domaine')) {
+    return 'UnitechPay refuse notre adresse de retour. Vérifiez la configuration de votre compte UnitechPay.';
   }
 
   return message || 'Une erreur est survenue pendant le paiement.';
 }
 
-// =====================================================
-// COMPOSANT PRINCIPAL
-// =====================================================
 export function SubscriptionPage({ onBack, onLogout }: SubscriptionPageProps) {
   const [info, setInfo] = useState<SubscriptionInfo | null>(null);
   const [loading, setLoading] = useState(true);
@@ -73,7 +57,6 @@ export function SubscriptionPage({ onBack, onLogout }: SubscriptionPageProps) {
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
 
-  // Chargement des informations utilisateur
   useEffect(() => {
     let mounted = true;
 
@@ -111,9 +94,6 @@ export function SubscriptionPage({ onBack, onLogout }: SubscriptionPageProps) {
     return () => { mounted = false; };
   }, []);
 
-  // =====================================================
-  // PAIEMENT VIA UNITECHPAY (appel Edge Function)
-  // =====================================================
   const handlePay = async () => {
     if (paying) return;
     setError('');
@@ -143,13 +123,11 @@ export function SubscriptionPage({ onBack, onLogout }: SubscriptionPageProps) {
 
       console.log('[Subscription] Appel Edge Function create-unitech-payment...');
 
-      // Appel de l'Edge Function Supabase (la clé API reste côté serveur)
       const { data, error: fnError } = await supabase.functions.invoke('create-unitech-payment', {
         body: {
-          userId: user.id,
+          amount: SUBSCRIPTION_PRICE,
           customerEmail: user.email ?? email.trim(),
           customerPhone: customerPhone,
-          amount: SUBSCRIPTION_PRICE,
         },
       });
 
@@ -165,7 +143,6 @@ export function SubscriptionPage({ onBack, onLogout }: SubscriptionPageProps) {
         throw new Error('UnitechPay n\'a retourné aucune URL de paiement.');
       }
 
-      // Validation de sécurité de l'URL
       const paymentUrl = new URL(data.url);
       if (paymentUrl.protocol !== 'https:') {
         throw new Error('URL de paiement non sécurisée.');
