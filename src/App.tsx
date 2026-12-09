@@ -11,6 +11,9 @@ import { getSubscriptionInfo, type SubscriptionInfo } from './lib/subscription';
 import { Calculator, LayoutDashboard, Package, FileText, Plus, Users, Settings, Menu, X, LogOut, AlertTriangle, ArrowRight } from 'lucide-react';
 import type { Profile, Client } from './types';
 
+// Assurez-vous d'importer la page d'abonnement si ce n'est pas déjà fait
+import { SubscriptionPage } from './components/SubscriptionPage'; // <-- À AJUSTER SELON VOTRE CHEMIN
+
 type Tab = 'dashboard' | 'produits' | 'nouvelle-vente' | 'factures' | 'clients' | 'parametres';
 
 interface AppShellProps {
@@ -18,9 +21,18 @@ interface AppShellProps {
   onLogout: () => void;
   refreshSubscription: () => Promise<void>;
   forceSubscription: () => void;
+  showSubscription: boolean; // <-- Ajout d'une prop pour afficher la page d'abonnement
+  onBackFromSubscription: () => void;
 }
 
-function AppShell({ authUser, onLogout, refreshSubscription, forceSubscription }: AppShellProps) {
+function AppShell({ 
+  authUser, 
+  onLogout, 
+  refreshSubscription, 
+  forceSubscription,
+  showSubscription,
+  onBackFromSubscription
+}: AppShellProps) {
   const [tab, setTab] = useState<Tab>('dashboard');
   const [profile, setProfile] = useState<Profile>(authUser.profile);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -65,6 +77,25 @@ function AppShell({ authUser, onLogout, refreshSubscription, forceSubscription }
   const handleCreerFactureFromClient = (client: Client) => {
     navigate('nouvelle-vente', undefined, client);
   };
+
+  // Si on doit afficher la page d'abonnement (par exemple en cas d'expiration ou de renouvellement)
+  if (showSubscription) {
+    return (
+      <SubscriptionPage 
+        onBack={onBackFromSubscription}
+        onLogout={onLogout}
+        onSuccess={async () => {
+          // 1. On rafraîchit l'abonnement global dans ClientApp
+          await refreshSubscription();
+          // 2. On force la mise à jour locale
+          const updatedSub = await getSubscriptionInfo(authUser.id);
+          setSubInfo(updatedSub);
+          // 3. On retourne au dashboard
+          onBackFromSubscription();
+        }}
+      />
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[#060d1a] font-['DM_Sans',_system-ui,_sans-serif]">
@@ -226,6 +257,9 @@ function AppShell({ authUser, onLogout, refreshSubscription, forceSubscription }
 }
 
 export default function App() {
+  // L'état pour gérer l'affichage de la page d'abonnement
+  const [showSubscriptionPage, setShowSubscriptionPage] = useState(false);
+
   return (
     <ClientApp>
       {(authUser: AuthUser, onLogout, refreshSubscription, forceSubscription) => (
@@ -234,6 +268,12 @@ export default function App() {
           onLogout={onLogout} 
           refreshSubscription={refreshSubscription}
           forceSubscription={forceSubscription}
+          showSubscription={showSubscriptionPage || window.location.search.includes('paid=1')} 
+          onBackFromSubscription={() => {
+            setShowSubscriptionPage(false);
+            // Supprime le paramètre ?paid=1 de l'URL
+            window.history.replaceState({}, document.title, window.location.pathname);
+          }}
         />
       )}
     </ClientApp>
