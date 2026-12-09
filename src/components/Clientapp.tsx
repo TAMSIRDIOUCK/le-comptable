@@ -78,7 +78,12 @@ export function ClientApp({ children }: ClientAppProps) {
 
       // Vérification initiale de l'abonnement
       const sub = await getSubscriptionInfo(u.id);
-      if (!prof.is_active) {
+      
+      // Si on revient du paiement, on laisse la page SubscriptionPage gérer
+      const query = new URLSearchParams(window.location.search);
+      if (query.get('paid') === '1') {
+        setAppState('subscription');
+      } else if (!prof.is_active) {
         setAppState('inactive');
       } else if (!sub.isActive) {
         setAppState('subscription');
@@ -95,8 +100,15 @@ export function ClientApp({ children }: ClientAppProps) {
 
   const refreshSubscription = useCallback(async () => {
     if (!authUser) return;
+    
+    // On attend un petit peu que le webhook ait le temps de valider en base
+    await new Promise(resolve => setTimeout(resolve, 1000)); 
+    
     const sub = await getSubscriptionInfo(authUser.id);
+    
     if (sub.isActive) {
+      // Si actif, on nettoie l'URL et on passe à l'app
+      window.history.replaceState({}, document.title, window.location.pathname);
       setAppState('app');
     } else {
       setAppState('subscription');
@@ -143,16 +155,7 @@ export function ClientApp({ children }: ClientAppProps) {
     return () => subscription.unsubscribe();
   }, [initUser]);
 
-  useEffect(() => {
-    const urlParams = new URLSearchParams(window.location.search);
-    if (urlParams.get('paid') === '1' && authUser) {
-      setTimeout(() => {
-        refreshSubscription();
-        window.history.replaceState({}, '', window.location.pathname);
-      }, 1500);
-    }
-  }, [authUser, refreshSubscription]);
-
+  // Vérification périodique de l'abonnement (toutes les 60 secondes)
   useEffect(() => {
     if (appState !== 'app') return;
 
@@ -229,11 +232,13 @@ export function ClientApp({ children }: ClientAppProps) {
     );
   }
 
+  // ÉTAPE CRUCIALE : On passe onSuccess={refreshSubscription} à SubscriptionPage
   if (appState === 'subscription' && authUser) {
     return (
       <SubscriptionPage
         onBack={refreshSubscription}
         onLogout={handleLogout}
+        onSuccess={refreshSubscription} // <-- L'ajout clé
       />
     );
   }
