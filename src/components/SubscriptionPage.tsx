@@ -21,7 +21,7 @@ import {
 interface SubscriptionPageProps {
   onBack?: () => void;
   onLogout?: () => void;
-  onSuccess?: () => void; // <-- Ajout d'une prop pour gérer le retour au dashboard
+  onSuccess?: () => void;
 }
 
 function isValidSenegalPhone(phone: string): boolean {
@@ -58,38 +58,29 @@ export function SubscriptionPage({ onBack, onLogout, onSuccess }: SubscriptionPa
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   
-  // État pour gérer l'écran de succès après paiement
   const [paymentSuccess, setPaymentSuccess] = useState(false);
 
-  // =====================================================
-  // 1. GESTION DU RETOUR DE PAIEMENT (URL ?paid=1)
-  // =====================================================
   useEffect(() => {
     const query = new URLSearchParams(window.location.search);
     
     if (query.get('paid') === '1') {
       setPaymentSuccess(true);
-      setLoading(false); // On cache le loader principal
+      setLoading(false); 
       
-      // Attendre 4 secondes pour que le webhook UnitechPay valide le paiement dans Supabase
       const timer = setTimeout(async () => {
         const { data: { user } } = await supabase.auth.getUser();
         if (user) {
-          // Recharger les infos
           const newSub = await getSubscriptionInfo(user.id);
           
           if (newSub?.isActive) {
-            // Si on a une fonction onSuccess passée par le parent
             if (onSuccess) {
               onSuccess();
             } else if (onBack) {
-              onBack(); // Sinon, on utilise onBack
+              onBack(); 
             } else {
-              // Au pire, on recharge la page sans le paramètre ?paid=1
               window.location.href = window.location.pathname;
             }
           } else {
-            // Si le webhook n'a pas encore répondu, on attend encore un peu
             setTimeout(() => {
               window.location.href = window.location.pathname;
             }, 3000);
@@ -100,7 +91,6 @@ export function SubscriptionPage({ onBack, onLogout, onSuccess }: SubscriptionPa
       return () => clearTimeout(timer);
     }
 
-    // Chargement normal des données si on n'est pas en retour de paiement
     let mounted = true;
 
     async function loadSubscription() {
@@ -137,10 +127,6 @@ export function SubscriptionPage({ onBack, onLogout, onSuccess }: SubscriptionPa
     return () => { mounted = false; };
   }, [onBack, onSuccess]);
 
-
-  // =====================================================
-  // 2. PAIEMENT VIA UNITECHPAY
-  // =====================================================
   const handlePay = async () => {
     if (paying) return;
     setError('');
@@ -205,11 +191,6 @@ export function SubscriptionPage({ onBack, onLogout, onSuccess }: SubscriptionPa
     }
   };
 
-  // =====================================================
-  // 3. AFFICHAGE
-  // =====================================================
-
-  // Écran de succès (après retour d'UnitechPay)
   if (paymentSuccess) {
     return (
       <div className="min-h-screen bg-[#0a0f1e] flex items-center justify-center px-4">
@@ -236,7 +217,7 @@ export function SubscriptionPage({ onBack, onLogout, onSuccess }: SubscriptionPa
   }
 
   const isActive = info?.isActive ?? false;
-  const isTrial = info?.status === 'trial';
+const isTrial = (info?.status as string) === 'trial';
 
   return (
     <div
