@@ -3,6 +3,7 @@ import { supabase } from "./supabase";
 
 export const SUBSCRIPTION_PRICE = 500;
 export const SUBSCRIPTION_CURRENCY = "XOF";
+export const TRIAL_DAYS = 7; // <-- Remis ici pour corriger l'erreur de build
 
 export type SubscriptionStatus = "trial" | "active" | "expired" | "pending";
 
@@ -13,12 +14,18 @@ export interface SubscriptionInfo {
   isActive: boolean;
 }
 
+// Calcul du nombre de jours restants
 function daysBetween(from: Date, to: Date): number {
-  return Math.max(0, Math.ceil((to.getTime() - from.getTime()) / (1000 * 60 * 60 * 24)));
+  return Math.max(
+    0,
+    Math.ceil((to.getTime() - from.getTime()) / (1000 * 60 * 60 * 24))
+  );
 }
 
-export async function getSubscriptionInfo(userId: string): Promise<SubscriptionInfo> {
-  // ⚠️ ON LIT LA TABLE 'subscriptions' (celle remplie par UnitechPay)
+export async function getSubscriptionInfo(
+  userId: string
+): Promise<SubscriptionInfo> {
+  // On interroge la table 'subscriptions' (remplie par le webhook UnitechPay)
   const { data, error } = await supabase
     .from("subscriptions")
     .select("status, expires_at")
@@ -26,10 +33,16 @@ export async function getSubscriptionInfo(userId: string): Promise<SubscriptionI
     .maybeSingle();
 
   if (error || !data) {
-    console.error("[Subscription] Erreur ou données manquantes dans 'subscriptions':", error);
-    
-    // Si la table subscriptions est vide pour cet utilisateur, on renvoie expiré
-    return { status: "expired", expiresAt: null, daysLeft: 0, isActive: false };
+    console.error(
+      "[Subscription] Erreur ou données manquantes dans 'subscriptions':",
+      error
+    );
+    return {
+      status: "expired",
+      expiresAt: null,
+      daysLeft: 0,
+      isActive: false,
+    };
   }
 
   const now = new Date();
@@ -43,5 +56,10 @@ export async function getSubscriptionInfo(userId: string): Promise<SubscriptionI
     daysLeft = daysBetween(now, new Date(expiresAt));
   }
 
-  return { status, expiresAt, daysLeft, isActive };
+  return {
+    status,
+    expiresAt,
+    daysLeft,
+    isActive,
+  };
 }
