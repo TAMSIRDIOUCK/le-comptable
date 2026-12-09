@@ -3,7 +3,7 @@
 
 import { supabase } from "./supabase";
 
-export const SUBSCRIPTION_PRICE = 10000;
+export const SUBSCRIPTION_PRICE = 500;
 export const SUBSCRIPTION_CURRENCY = "XOF";
 export const TRIAL_DAYS = 7;
 
