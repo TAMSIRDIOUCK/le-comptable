@@ -76,11 +76,10 @@ export function ClientApp({ children }: ClientAppProps) {
 
       setAuthUser({ id: u.id, email: u.email ?? '', profile: prof });
 
-      // Vérification initiale de l'abonnement
       const sub = await getSubscriptionInfo(u.id);
-      
-      // Si on revient du paiement, on laisse la page SubscriptionPage gérer
       const query = new URLSearchParams(window.location.search);
+      
+      // Si l'URL contient paid=1, on laisse la page SubscriptionPage gérer la redirection
       if (query.get('paid') === '1') {
         setAppState('subscription');
       } else if (!prof.is_active) {
@@ -98,20 +97,22 @@ export function ClientApp({ children }: ClientAppProps) {
     }
   }, []);
 
+  // C'est cette fonction qui est appelée par SubscriptionPage quand le paiement est validé
   const refreshSubscription = useCallback(async () => {
     if (!authUser) return;
     
-    // On attend un petit peu que le webhook ait le temps de valider en base
-    await new Promise(resolve => setTimeout(resolve, 1000)); 
+    // On attend 2 secondes de plus pour être sûr que le webhook a fini d'écrire dans Supabase
+    await new Promise(resolve => setTimeout(resolve, 2000)); 
     
     const sub = await getSubscriptionInfo(authUser.id);
     
     if (sub.isActive) {
-      // Si actif, on nettoie l'URL et on passe à l'app
+      // On nettoie l'URL (enlève ?paid=1) et on passe à l'app
       window.history.replaceState({}, document.title, window.location.pathname);
       setAppState('app');
     } else {
-      setAppState('subscription');
+      // Si ce n'est toujours pas actif après l'attente, on force le rechargement
+      window.location.reload(); 
     }
   }, [authUser]);
 
@@ -155,7 +156,6 @@ export function ClientApp({ children }: ClientAppProps) {
     return () => subscription.unsubscribe();
   }, [initUser]);
 
-  // Vérification périodique de l'abonnement (toutes les 60 secondes)
   useEffect(() => {
     if (appState !== 'app') return;
 
@@ -232,13 +232,12 @@ export function ClientApp({ children }: ClientAppProps) {
     );
   }
 
-  // ÉTAPE CRUCIALE : On passe onSuccess={refreshSubscription} à SubscriptionPage
   if (appState === 'subscription' && authUser) {
     return (
       <SubscriptionPage
         onBack={refreshSubscription}
         onLogout={handleLogout}
-        onSuccess={refreshSubscription} // <-- L'ajout clé
+        onSuccess={refreshSubscription} // <-- On lie la validation au rafraîchissement global
       />
     );
   }

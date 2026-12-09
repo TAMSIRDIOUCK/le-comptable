@@ -67,6 +67,8 @@ export function SubscriptionPage({ onBack, onLogout, onSuccess }: SubscriptionPa
       setPaymentSuccess(true);
       setLoading(false); 
       
+      // Attendre 8 secondes pour laisser le temps au webhook d'UnitechPay
+      // de mettre à jour la base de données Supabase
       const timer = setTimeout(async () => {
         const { data: { user } } = await supabase.auth.getUser();
         if (user) {
@@ -82,12 +84,14 @@ export function SubscriptionPage({ onBack, onLogout, onSuccess }: SubscriptionPa
               window.location.href = window.location.pathname; 
             }
           } else {
+            // Si après 8 secondes ce n'est toujours pas actif,
+            // on recharge la page pour forcer la vérification
             setTimeout(() => {
               window.location.href = window.location.pathname;
             }, 3000);
           }
         }
-      }, 4000);
+      }, 8000); // <-- 8 secondes au lieu de 4
 
       return () => clearTimeout(timer);
     }
