@@ -78,7 +78,8 @@ export function SubscriptionPage({ onBack, onLogout, onSuccess }: SubscriptionPa
             } else if (onBack) {
               onBack(); 
             } else {
-              window.location.href = window.location.pathname;
+              // Force le rechargement complet de la page sans le paramètre ?paid=1
+              window.location.href = window.location.pathname; 
             }
           } else {
             setTimeout(() => {
@@ -217,7 +218,7 @@ export function SubscriptionPage({ onBack, onLogout, onSuccess }: SubscriptionPa
   }
 
   const isActive = info?.isActive ?? false;
-const isTrial = (info?.status as string) === 'trial';
+  const isTrial = (info?.status as string) === 'trial';
 
   return (
     <div
